@@ -426,7 +426,6 @@ def event_properties(event):
         projected_at=datetime.now(timezone.utc).isoformat(),
         deleted=event.operation == "delete",
         fact_json=json.dumps(fact, ensure_ascii=False, separators=(",", ":")),
-        search_text=search_text(data),
     )
     # Giấc ngủ thuộc về buổi sáng nó kết thúc; tổng hợp ngày thuộc về ngày địa phương của nó.
     props["business_at"] = utc_string(
@@ -463,18 +462,6 @@ def event_properties(event):
             }
         )
     return props, data
-
-
-def search_text(data):
-    # Bữa ăn và buổi tập được tìm theo những gì đã ăn hoặc đã tập, không chỉ theo "Bữa tối".
-    names = [
-        data.get(key)
-        for key in ("name", "name_vi", "name_en", "title", "display_name", "exercise_type")
-    ]
-    for item in data.get("items", []):
-        snapshot = item.get("food_snapshot") or item.get("exercise") or {}
-        names += [snapshot.get("name_vi"), snapshot.get("name_en")]
-    return normalize(" ".join(str(name) for name in names if name))
 
 
 def tool_domain(name):

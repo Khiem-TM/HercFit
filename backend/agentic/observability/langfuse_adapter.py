@@ -55,6 +55,7 @@ META_KEYS = {
     "usage_metadata",
     "research",
     "cache_hit",
+    "cache_layer",
     "attempt",
     "http_status",
     "method",
@@ -105,6 +106,8 @@ JEV_ROUTE_KEYS = {
     "jev_read_outcome",
     "jev_read_reason",
     "jev_answer_status",
+    # Cổng chọn chế độ: applied (bắt đầu ở Plan), shadow (Jev nói có nhưng chưa enforce), rejected.
+    "jev_plan_gate",
 }
 META_KEYS.update(JEV_ROUTE_KEYS)
 META_KEYS.update(
@@ -131,6 +134,9 @@ META_KEYS.update(
     {
         # Phiên chat: chế độ, độ trễ token đầu và kết cục cấp ứng dụng (SSE có thể lỗi sau HTTP 200).
         "chat_mode",
+        # Câu chuyên sâu gửi ở chế độ thường được Runtime chạy lại ở chế độ Plan (lượt chạy thường bị thay thế).
+        "plan_escalation",
+        "escalated_from_run_id",
         "first_token_ms",
         "chat_outcome",
         "failure_class",
@@ -171,6 +177,8 @@ STATE_KEYS = {
     "decision",
     "budget_exceeded",
     "chat_mode",
+    "plan_escalation",
+    "escalated_from_run_id",
     "first_token_ms",
     "chat_outcome",
     "failure_class",
@@ -494,6 +502,24 @@ def outcome(status, **metadata):
             status=status, **{k: v for k, v in metadata.items() if k in META_KEYS}
         )
     annotate(status=status, **metadata)
+
+
+def score(name, value, *, data_type, comment=None, **metadata):
+    """Score gắn vào trace hiện tại; Langfuse tính trung bình theo thời gian để vẽ dashboard và đặt alert."""
+    state = current.get()
+    if not _live(state):
+        return
+    try:
+        state.manager.client.create_score(
+            name=name,
+            value=value,
+            trace_id=state.trace_id,
+            data_type=data_type,
+            comment=comment,
+            metadata=_meta(metadata) or None,
+        )
+    except Exception as exc:
+        state.manager.export_error(exc)
 
 
 @contextmanager

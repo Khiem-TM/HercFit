@@ -16,6 +16,7 @@ if ObservabilitySettings().enabled and find_spec("langfuse") is not None:
         observed,
         observer,
         outcome,
+        score,
         span,
     )
 else:
@@ -30,6 +31,7 @@ else:
         observed,
         observer,
         outcome,
+        score,
         span,
     )
 
@@ -44,5 +46,6 @@ __all__ = [
     "observed",
     "observer",
     "outcome",
+    "score",
     "span",
 ]

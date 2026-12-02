@@ -1,5 +1,3 @@
-"""Đăng ký API v1/v2 và các endpoint xem trước trong savepoint được rollback."""
-
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -15,7 +13,7 @@ from domains.analytics.routers import (
 from domains.body.routers import body_metrics_router
 from domains.catalog.routers import exercise_router, food_router
 from domains.goals_plans.models import TrainingPlan
-from domains.goals_plans.routers import goal_router, plan_router, training_plan_router
+from domains.goals_plans.routers import goal_router, training_plan_router
 from domains.goals_plans.schemas import TrainingPlanCreate, TrainingPlanRead, TrainingPlanReplace
 from domains.health_records.routers import health_router, health_v2_router
 from domains.identity.routers import auth_router, delegation_router, privacy_router, profile_router
@@ -100,7 +98,7 @@ for domain_router in (
 # Privacy trước profile, preview trước các router nhận ID để giữ thứ tự khớp route.
 for domain_router in (
     auth_router, privacy_router, profile_router, body_metrics_router, goal_router, media_router,
-    _preview_router, food_router, exercise_router, plan_router, training_plan_router,
+    _preview_router, food_router, exercise_router, training_plan_router,
     meal_router, training_router, progress_router, dashboard_router, training_analytics_router, nutrition_router,
     integration_router, health_router, assistant_router,
 ):

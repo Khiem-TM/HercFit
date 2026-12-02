@@ -16,7 +16,6 @@ from agentic.observability.telemetry import (
     active_metrics,
     merge_agents,
     merge_jev_metrics,
-    merge_retrieval,
 )
 
 logger = logging.getLogger(__name__)
@@ -88,8 +87,6 @@ async def run_node(fn, state, node, settings: AgentSettings):
             **({"agent": agent} if agent else {}),
         },
     ][-settings.MAX_GRAPH_STEPS :]
-    if "retrieval" in metrics:
-        telemetry["retrieval"] = merge_retrieval(telemetry.get("retrieval"), metrics["retrieval"])
     result["telemetry"] = telemetry
     decision = result.get("decision") or {}
     attempts = {

@@ -1,7 +1,7 @@
 """Kiểm tra cấu hình và trace tổng hợp cho operator; không bao giờ dùng nội dung chat thật.
 
 python -m agentic.observability.bootstrap --check   # cấu hình + xác thực key, không in secret
-python -m agentic.observability.bootstrap --smoke   # gửi trace giả, flush, đọc lại từ Langfuse
+python -m agentic.observability.bootstrap --smoke   # gửi trace + score giả, flush, đọc lại từ Langfuse
 """
 
 import argparse
@@ -17,7 +17,14 @@ SYNTHETIC_NAME = "Synthetic Person"
 
 
 async def smoke(config):
-    from agentic.observability.langfuse_adapter import Observer, current, identify, outcome, span
+    from agentic.observability.langfuse_adapter import (
+        Observer,
+        current,
+        identify,
+        outcome,
+        score,
+        span,
+    )
 
     manager = Observer(config)
     if not manager.client:
@@ -36,6 +43,7 @@ async def smoke(config):
             if run:
                 run.end(outputs={"ok": True})
         outcome("completed")
+        score("chat_success", 1, data_type="BOOLEAN", comment="synthetic", chat_outcome="completed")
         trace_id = state.trace_id
     assert current.get() is None
     client = manager.client
@@ -102,6 +110,14 @@ def main():
             time.sleep(3)
         if not observations:
             sys.exit(f"Không đọc lại được trace {trace_id} sau 45 s.")
+        scores = []
+        for attempt in range(15):
+            scores = client.api.scores.get_many(trace_id=trace_id, name="chat_success").data
+            if scores:
+                break
+            time.sleep(3)
+        if not scores:
+            sys.exit(f"Không đọc lại được score chat_success của trace {trace_id} sau 45 s.")
         exported = json.dumps(
             [o.dict() if hasattr(o, "dict") else o for o in observations],
             default=str,
@@ -117,6 +133,7 @@ def main():
                 {
                     "verified_trace_id": trace_id,
                     "observations": len(observations),
+                    "scores": [f"{s.name}={s.value}" for s in scores],
                     "leaked_values": leaked,
                     "url": f"{config.LANGFUSE_BASE_URL.rstrip('/')}/trace/{trace_id}",
                 }

@@ -163,8 +163,16 @@ class ToolAgent:
             + "\nCandidate: "
             + json.dumps(state.get("candidate"), ensure_ascii=False)
         )
+        choice = {}
+        if write_tool == "create_training_plans" and any(
+            output["tool"] == "preview_training_template" and output.get("ok")
+            for output in state.get("tool_outputs", [])
+        ):
+            # Payload mẫu đã có exercise_id từ catalog và backend kiểm lại khi tạo: lời gọi kế tiếp phải dựng thẻ.
+            # Không ép thì model đọc lại từng bài bằng get_exercises đến hết MAX_TOOL_CALLS (lượt 7a77c761, 29/11).
+            choice = {"tool_choice": write_tool}
         bound = self.models.get("tool").bind_tools(
-            [s.as_tool() for s in allowed.values()], parallel_tool_calls=False
+            [s.as_tool() for s in allowed.values()], parallel_tool_calls=False, **choice
         )
         result = await bound.ainvoke(layout(prompt, state.get("messages", []), tail))
         if not result.tool_calls and write_tool == "create_training_plans":

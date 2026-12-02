@@ -25,8 +25,6 @@ const activeNode = ref<string | null>(null)
 const pendingAction = ref<PendingAction | null>(null)
 const isSavingImage = ref<boolean>(false)
 const error = ref<string | null>(null)
-/** Chế độ của phiên đang mở; được nhớ theo từng phiên cho tới khi người dùng tắt. */
-const chatMode = ref<ChatMode>('normal')
 let streamController: AbortController | null = null
 // run_id của lượt đang stream (sự kiện "run" đầu tiên), để nút dừng huỷ được lượt ở server.
 let streamRunId: string | null = null
@@ -42,30 +40,10 @@ function changeView(): number {
 }
 
 const HISTORY_FAILED = 'Không tải được cuộc trò chuyện này.'
-// Stream đóng mà chưa có sự kiện kết thúc (message / needs_input / pending_confirmation / error).
-const STREAM_CUT = 'Kết nối bị ngắt trước khi trợ lý trả lời xong.'
-
-const MODE_KEY = 'hercfit.chatMode.'
-
-function storedMode(sessionId: string): ChatMode {
-  try {
-    return localStorage.getItem(MODE_KEY + sessionId) === 'plan' ? 'plan' : 'normal'
-  } catch {
-    return 'normal'
-  }
-}
-
-function rememberMode(sessionId: string, value: ChatMode): void {
-  try {
-    if (value === 'plan') localStorage.setItem(MODE_KEY + sessionId, 'plan')
-    else localStorage.removeItem(MODE_KEY + sessionId)
-  } catch {
-    // Trình duyệt chặn localStorage: chế độ chỉ giữ trong phiên làm việc hiện tại.
-  }
-}
 
 const NODE_LABELS: Record<string, string> = {
   orchestrator: 'Đang phân tích ý định & điều phối...',
+  plan_escalation: 'Câu hỏi cần phân tích sâu — đang đọc dữ liệu và tra cứu...',
   nutrition: 'Agent dinh dưỡng đang xử lý bữa ăn & thực phẩm...',
   training_log: 'Agent tập luyện đang xử lý buổi tập & bài tập...',
   body_health: 'Agent cơ thể đang đọc số đo...',
@@ -101,16 +79,10 @@ export function useChat() {
     }
   }
 
-  function setChatMode(value: ChatMode): void {
-    chatMode.value = value
-    if (activeSessionId.value) rememberMode(activeSessionId.value, value)
-  }
-
   function createNewSession(): void {
     if (isStreaming.value) return
     changeView()
     activeSessionId.value = crypto.randomUUID()
-    chatMode.value = 'normal'
     messages.value = []
     pendingAction.value = null
     activeNode.value = null
@@ -126,7 +98,6 @@ export function useChat() {
     activeSessionId.value = sessionId
     messages.value = []
     activeNode.value = null
-    chatMode.value = storedMode(sessionId)
     isLoadingHistory.value = true
     error.value = null
     pendingAction.value = null
@@ -215,10 +186,11 @@ export function useChat() {
 
   /**
    * `extra.food_choices`: lựa chọn trên thẻ món thiếu; server chỉ dùng khi thẻ đó đang mở.
-   * `extra.speak`: lớp giọng nói (useVoice) nhận câu trả lời cuối của lượt, một lần (worker viết lại nó thành lời
-   * nói nên cần bản cuối có thẩm quyền, không cần từng token).
    */
-  async function sendMessage(rawText: string, extra: { food_choices?: FoodChoice[]; speak?: (text: string) => void } = {}): Promise<void> {
+  async function sendMessage(
+    rawText: string,
+    extra: { food_choices?: FoodChoice[]; mode?: ChatMode } = {},
+  ): Promise<void> {
     const text = rawText.trim()
     if (!text || isStreaming.value || isConfirming.value || isLoadingHistory.value || historyError.value) return
 
@@ -226,8 +198,8 @@ export function useChat() {
       activeSessionId.value = crypto.randomUUID()
     }
     const currentSessionId = activeSessionId.value
-    const mode = chatMode.value
-    rememberMode(currentSessionId, mode)
+    // Orchestrator tự chọn chế độ; chỉ lối vào do code biết chắc cần Plan (askInPlan) mới gửi 'plan'.
+    const mode: ChatMode = extra.mode ?? 'normal'
     error.value = null
     pendingAction.value = null
 
@@ -235,7 +207,6 @@ export function useChat() {
       id: crypto.randomUUID(),
       role: 'human',
       content: text,
-      mode,
       timestamp: new Date().toISOString(),
     })
 
@@ -245,12 +216,7 @@ export function useChat() {
     streamController = controller
     // Chỉ số của bong bóng trợ lý đang được điền bằng token stream, nếu có.
     let streamingIndex = -1
-    let spoken = false
     let finished = false
-    const speak = (content: string) => {
-      spoken = true
-      extra.speak?.(content)
-    }
 
     try {
       const resp = await authFetch('/api/v1/chat/stream', {
@@ -328,16 +294,15 @@ export function useChat() {
                 clarification: normalizeClarification(event.clarification),
                 food_gap: normalizeFoodGap(event.food_gap),
                 illustrations: Array.isArray(event.illustrations) ? event.illustrations : [],
-                suggested_mode: event.suggested_mode === 'plan' ? 'plan' : null,
+                mode: event.mode === 'plan' ? 'plan' : undefined,
                 status: event.status,
                 timestamp: new Date().toISOString(),
               }
               if (streamingIndex >= 0) messages.value.splice(streamingIndex, 1, final)
               else messages.value.push(final)
               streamingIndex = -1
-              if (!spoken) speak(final.content)
             } else if (event.type === 'cancelled') {
-              // Server đã dừng lượt (lệnh dừng từ nơi khác, ví dụ nói chen khi dùng giọng nói).
+              // Server đã dừng lượt (lệnh dừng từ nơi khác, ví dụ một tab khác).
               finished = true
               if (streamingIndex >= 0) messages.value[streamingIndex].status = 'stopped'
               else messages.value.push({ id: crypto.randomUUID(), role: 'ai', content: '', status: 'stopped', timestamp: new Date().toISOString() })
@@ -361,7 +326,6 @@ export function useChat() {
               if (streamingIndex >= 0) messages.value.splice(streamingIndex, 1, failed)
               else messages.value.push(failed)
               streamingIndex = -1
-              if (!spoken) speak(errMsg)
             }
           } catch {
             // Bỏ qua frame SSE sai định dạng
@@ -374,7 +338,6 @@ export function useChat() {
         if (streamingIndex >= 0) messages.value[streamingIndex].status = 'interrupted'
         else messages.value.push({ id: crypto.randomUUID(), role: 'ai', content: '', status: 'interrupted', timestamp: new Date().toISOString() })
         streamingIndex = -1
-        if (!spoken) speak(STREAM_CUT)
       }
       await loadSessions()
     } catch (err) {
@@ -386,7 +349,6 @@ export function useChat() {
         const msg = err instanceof Error ? err.message : 'Lỗi kết nối với Agent.'
         error.value = msg
         if (streamingIndex >= 0) messages.value[streamingIndex].status = 'failed'
-        if (!spoken) speak(msg)
       }
     } finally {
       if (streamController === controller) {
@@ -461,8 +423,7 @@ export function useChat() {
     }
   }
 
-  /** `speak`: lớp giọng nói nhận câu trả lời sau khi duyệt hoặc huỷ bằng lời nói. */
-  async function confirmAction(decision: 'approve' | 'reject', extras: ConfirmExtras = {}, speak?: (text: string) => void): Promise<void> {
+  async function confirmAction(decision: 'approve' | 'reject', extras: ConfirmExtras = {}): Promise<void> {
     if (!pendingAction.value || isConfirming.value || isStreaming.value || isLoadingHistory.value) return
     const action = pendingAction.value
     const generation = viewGeneration
@@ -493,7 +454,6 @@ export function useChat() {
       }
 
       const result: ChatResponse = await resp.json()
-      speak?.(result.reply)
       if (current()) {
         pendingAction.value = result.pending_action || null
         // Yêu cầu người dùng vừa trả lời không còn cần xác nhận; huy hiệu của nó cho biết đã quyết định gì.
@@ -521,18 +481,16 @@ export function useChat() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Xác nhận thao tác thất bại.'
       if (current()) error.value = msg
-      speak?.(msg)
     } finally {
       isConfirming.value = false
       if (current()) activeNode.value = null
     }
   }
 
-  /** Nút "Hỏi ở chế độ Plan": bật chế độ Plan cho phiên rồi gửi lại đúng câu hỏi. */
+  /** Lối vào do code biết chắc cần chế độ Plan (lập lịch, hỏi về sức khoẻ từ Dashboard): gửi riêng tin nhắn này ở Plan. */
   async function askInPlan(text: string): Promise<void> {
     if (isStreaming.value) return
-    setChatMode('plan')
-    await sendMessage(text)
+    await sendMessage(text, { mode: 'plan' })
   }
 
   return {
@@ -557,8 +515,6 @@ export function useChat() {
     sendMessage,
     stopStreaming,
     confirmAction,
-    chatMode,
-    setChatMode,
     askInPlan,
   }
 }

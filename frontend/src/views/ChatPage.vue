@@ -5,7 +5,6 @@ import ChatComposer from '@/components/chat/ChatComposer.vue'
 import ChatEmptyState from '@/components/chat/ChatEmptyState.vue'
 import ChatMessageList from '@/components/chat/ChatMessageList.vue'
 import ChatSidebar from '@/components/chat/ChatSidebar.vue'
-import VoiceDock from '@/components/chat/VoiceDock.vue'
 import UserSettingsModal from '@/components/chat/UserSettingsModal.vue'
 import NotificationBell from '@/components/notifications/NotificationBell.vue'
 import HfToast from '@/components/app/HfToast.vue'
@@ -18,7 +17,6 @@ import { useChat } from '@/composables/useChat'
 import { useMobile } from '@/composables/useMobile'
 import { onArrival } from '@/composables/useNotifications'
 import { useThemeDefault } from '@/composables/useTheme'
-import { useVoice } from '@/composables/useVoice'
 import { createHealthApi, syncOnOpen } from '@/features/health-integration/api'
 import type { ConfirmExtras } from '@/components/chat/cards/ConfirmationCard.vue'
 
@@ -44,11 +42,8 @@ const {
   sendMessage,
   stopStreaming,
   confirmAction,
-  chatMode,
-  setChatMode,
   askInPlan,
 } = useChat()
-const { voiceState, userLevel, agentLevel, caption, muted, toggleVoice, stopVoice, toggleMute } = useVoice()
 const { isMobile, keyboardOpen, viewportHeight } = useMobile()
 
 const DashboardModal = defineAsyncComponent(() => import('@/components/dashboard/DashboardModal.vue'))
@@ -166,7 +161,6 @@ onMounted(async () => {
 // Thông báo mới qua WebSocket: toast ngắn, nút "Xem" mở hộp thư ở chuông.
 const stopArrivals = onArrival(item => say(item.title, { label: 'Xem', run: () => { toast.value = { text: '' }; bell.value?.open() } }, 6000))
 onUnmounted(() => {
-  void stopVoice()
   stopArrivals()
   clearTimeout(toastTimer)
   useThemeDefault('dark')
@@ -251,27 +245,12 @@ onUnmounted(() => {
       <div v-else-if="!hasMessages" class="empty">
         <ChatEmptyState :user="user">
           <template #composer>
-            <VoiceDock
-              v-if="voiceState !== 'idle'"
-              :state="voiceState"
-              :user-level="userLevel"
-              :agent-level="agentLevel"
-              :caption="caption"
-              :muted="muted"
-              @mute="toggleMute"
-              @end="stopVoice"
-            />
             <ChatComposer
-              v-else
               ref="composer"
-              :mode="chatMode"
               :disabled="isConfirming || isLoadingHistory || !!historyError"
               :is-streaming="isStreaming"
-              :voice-state="voiceState"
               @send="sendMessage"
               @stop="stopStreaming"
-              @voice="toggleVoice"
-              @update:mode="setChatMode"
             />
           </template>
         </ChatEmptyState>
@@ -288,31 +267,15 @@ onUnmounted(() => {
           @confirm="handleConfirm"
           @send="sendMessage"
           @resolve-foods="(choices, text) => sendMessage(text, { food_choices: choices })"
-          @ask-in-plan="askInPlan"
         />
         <div class="composer-wrap">
           <div class="col720">
-            <VoiceDock
-              v-if="voiceState !== 'idle'"
-              :state="voiceState"
-              :user-level="userLevel"
-              :agent-level="agentLevel"
-              :caption="caption"
-              :muted="muted"
-              @mute="toggleMute"
-              @end="stopVoice"
-            />
             <ChatComposer
-              v-else
               ref="composer"
-              :mode="chatMode"
               :disabled="isConfirming || isLoadingHistory || !!historyError"
               :is-streaming="isStreaming"
-              :voice-state="voiceState"
               @send="sendMessage"
               @stop="stopStreaming"
-              @voice="toggleVoice"
-              @update:mode="setChatMode"
             />
             <p class="disclaimer">Trợ lý HercFit có thể sai sót và không thay thế tư vấn y khoa.</p>
           </div>

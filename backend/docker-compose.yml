@@ -41,7 +41,6 @@ services:
       GIT_COMMIT_SHA: ${GIT_COMMIT_SHA:-}
       HOST: 0.0.0.0
       PORT: ${PORT:-8080}
-      DATABASE_TYPE: postgres
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-hercfit}
@@ -185,20 +184,6 @@ services:
       agentic:
         condition: service_healthy
     networks: [hercfit-network]
-    healthcheck:
-      disable: true
-
-  # Worker giọng nói (LiveKit): chỉ chạy với --profile voice (./dev_up.sh --voice); cần LIVEKIT_* trong agentic/.env.
-  voice:
-    profiles: [voice]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: voice
-    restart: unless-stopped
-    env_file:
-      - path: agentic/.env
-        required: false
     healthcheck:
       disable: true
 

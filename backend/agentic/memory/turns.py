@@ -8,7 +8,6 @@ không bao giờ ra ngoài. Knowledge graph chỉ chiếu các trường Run c�
 
 from agentic.knowledge_graph.context.graph import summary as context_summary
 from agentic.knowledge_graph.intents import classify
-from agentic.knowledge_graph.service import render_lines
 from agentic.research.contracts import Intent
 from agentic.tools.registry import REGISTRY
 
@@ -76,41 +75,10 @@ def route_summary(state):
         }
         if research
         else None,
-        "kg": graph_summary(state),
         # Context graph của lượt: nguồn truy vấn, mẫu, số hàng, trạng thái đồng bộ; không có giá trị dữ liệu.
         "context_graph": context_summary(state.get("context_graph"))
         if state.get("context_graph_run_id") == state.get("run_id")
         else None,
-    }
-
-
-def graph_summary(state):
-    """Những gì knowledge graph cung cấp cho lượt này: trạng thái, miền, mục và số đếm, không bao giờ có dữ kiện."""
-    retrieval = (
-        (state.get("telemetry") or {}).get("retrieval")
-        if (state.get("telemetry") or {}).get("run_id") == state.get("run_id")
-        else None
-    )
-    if not retrieval:
-        return None
-    context = (
-        state.get("graph_context")
-        if state.get("graph_context_run_id") == state.get("run_id")
-        else None
-    )
-    lines = render_lines(context) if context else []
-    return {
-        "status": retrieval.get("status"),
-        "statuses": list(retrieval.get("statuses") or [])[:6],
-        "attempts": retrieval.get("attempts", 1),
-        "duration_ms": retrieval.get("duration_ms"),
-        "domains": list((context or {}).get("domains") or retrieval.get("domains") or [])[:8],
-        "sections": [section for section in (context or {}).get("sections") or []][:12],
-        "facts": len((context or {}).get("facts") or []),
-        "episodes": len((context or {}).get("episodes") or []),
-        # Đếm theo dòng, không theo byte: nhãn ngày ("hôm nay") đổi theo đồng hồ, nên một bản ghi
-        # dựng lại từ cùng checkpoint khi đối soát không được trông khác đi.
-        "lines": len(lines),
     }
 
 

@@ -8,7 +8,7 @@ của các phiên bản cũ hơn vẫn ở lại vì phiên bản mới được
 from copy import deepcopy
 from types import MappingProxyType
 
-from agentic.prompts import v2, v3, v6, v8
+from agentic.prompts import v2, v3, v6, v8, v9
 from agentic.prompts.v1 import (
     ALERT_PROMPT,
     ANSWER_PROMPT,
@@ -76,6 +76,9 @@ TEMPLATES = MappingProxyType(
         # v8: buổi thể thao, nước, giấc ngủ, số đo lưu trong HercFit trước; Google chỉ là đích đồng bộ khi đã kết nối.
         ("training.coach", "v6"): v8.COACH_GUIDANCE,
         ("health.guidance", "v6"): v8.HEALTH_GUIDANCE,
+        # v9: chế độ Plan do Orchestrator tự chọn; lời mời (chỉ còn khi lượt thường đã ghi dữ liệu) không nhắc nút.
+        ("orchestration.plan_mode_reply", "v4"): v9.PLAN_MODE_REPLY,
+        ("orchestration.plan_mode_write_reply", "v2"): v9.PLAN_MODE_WRITE_REPLY,
     }
 )
 
@@ -83,6 +86,8 @@ _QUESTIONS = {
     ("routing.jev", "v1"): JEV_ROUTING_QUESTIONS,
     ("routing.jev", "v2"): v2.JEV_ROUTING_QUESTIONS,
     ("routing.verify_read", "v1"): VERIFY_READ_QUESTIONS,
+    # v1: cổng chọn chế độ, tin nhắn ở chế độ thường có bắt đầu thẳng ở chế độ Plan không (prompts/v9.py).
+    ("routing.mode", "v1"): v9.JEV_MODE_QUESTIONS,
     **{("research." + phase, "v1"): questions for phase, questions in RESEARCH_QUESTIONS.items()},
 }
 

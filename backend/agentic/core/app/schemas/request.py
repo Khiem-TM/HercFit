@@ -23,8 +23,6 @@ class ChatRequest(BaseModel):
         max_length=128,
         pattern=r"^[A-Za-z0-9_-]+$",
     )
-    # Chấp nhận để tương thích ngược, không bao giờ dùng làm danh tính.
-    user_id: str | None = None
     # Nút "Plan" trên ô nhập: normal = ghi nhận dữ liệu; plan = tư vấn chuyên sâu, phân tích, lập kế hoạch tập.
     mode: Literal["normal", "plan"] = "normal"
     # Trả lời thẻ món thiếu của lượt trước; server chỉ dùng khi thẻ đó đang mở.

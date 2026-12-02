@@ -5,7 +5,9 @@ qua `http_status`. Mỗi phiên chat (`/chat`, `/chat/stream`, `/chat/confirm`) 
 
     chat_started → [chat_first_token] → chat_completed | chat_failed | chat_timeout | chat_cancelled
 
-Kết cục được ghi một lần vào log `hercfit.chat`, số đo tiến trình (`metrics`) và span gốc Langfuse. Lỗi sâu
+Kết cục được ghi một lần vào log `hercfit.chat`, số đo tiến trình (`metrics`), span gốc Langfuse và score
+`chat_success` trên trace (1 = completed, 0 = failed/timeout; lượt bị huỷ không chấm), nên tỉ lệ lỗi phiên chat
+là 1 − trung bình `chat_success` trên dashboard và alert của Langfuse. Lỗi sâu
 trong graph (node, model, backend) được ghi chú qua `note_error` để phân loại lớp lỗi: `provider` (nhà cung cấp
 model), `timeout` (hết ngân sách thời gian), `server` (mã của HercFit, backend, checkpoint), `client` (yêu cầu bị
 từ chối 4xx) và `client_disconnect` (client đóng kết nối). Không ghi nội dung tin nhắn hay định danh người dùng.
@@ -207,6 +209,15 @@ class ChatSession:
             chat_duration_ms=duration,
             chat_mode=self.chat_mode,
         )
+        if outcome != CANCELLED:
+            # Người dùng huỷ hoặc rời đi không phải lỗi của hệ thống nên không kéo tỉ lệ thành công xuống.
+            _score(
+                1 if outcome == COMPLETED else 0,
+                comment=failure_class,
+                chat_outcome=outcome,
+                failure_class=failure_class,
+                chat_mode=self.chat_mode,
+            )
         if outcome != COMPLETED:
             # Trạng thái của root trace theo kết cục ứng dụng, không theo HTTP 200 của stream.
             from agentic.observability import outcome as trace_outcome
@@ -223,5 +234,14 @@ def _annotate(**values):
         from agentic.observability import annotate
 
         annotate(**{k: v for k, v in values.items() if v is not None})
+    except Exception:  # noqa: BLE001 - telemetry không được làm hỏng phiên chat
+        pass
+
+
+def _score(value, *, comment=None, **metadata):
+    try:
+        from agentic.observability import score
+
+        score("chat_success", value, data_type="BOOLEAN", comment=comment, **metadata)
     except Exception:  # noqa: BLE001 - telemetry không được làm hỏng phiên chat
         pass

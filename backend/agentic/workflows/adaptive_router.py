@@ -10,6 +10,9 @@ from domains.catalog.models import normalize_food_text
 
 JEV_ROUTING_QUESTIONS = get_questions("routing.jev", "v2")
 VERIFY_READ_QUESTIONS = get_questions("routing.verify_read")
+JEV_MODE_QUESTIONS = get_questions("routing.mode")
+# Tin nhắn ghi nhật ký rõ ràng (kể cả chip "Ghi bữa ăn: ", "Ghi buổi tập: ") đi thẳng đường thường, không tốn lần gọi Jev.
+_LOGGING = re.compile(r"^(?:ghi|log)\b")
 _VERIFY_EXCLUDED = re.compile(
     r"\b(?:(?<!nap )(?<!an )them|tao|(?<!da )luu|xoa|sua|cap nhat|doi|ghi nhan|xac nhan|"
     r"add|create|save|delete|remove|update|change|replace|cancel|confirm|"
@@ -108,14 +111,30 @@ def proposed_read(state):
     return plan, {"request": _redacted_request(text), "proposed_read": description}
 
 
-def accepts_proposed_read(evaluation, threshold):
-    probability = ((evaluation.get("answers") or {}).get("equivalent") or {}).get("noul")
+def accepts_noul(evaluation, question, threshold):
+    probability = ((evaluation.get("answers") or {}).get(question) or {}).get("noul")
     return (
         evaluation.get("status") == "ok"
         and not evaluation.get("reason")
         and type(probability) in (float, int)
         and threshold <= probability <= 1
     )
+
+
+def accepts_proposed_read(evaluation, threshold):
+    return accepts_noul(evaluation, "equivalent", threshold)
+
+
+def plan_mode_projection(text):
+    """Cổng chế độ chỉ thấy tin nhắn hiện tại đã che thông tin định danh; None khi không cần hỏi Jev."""
+    text = text.strip()
+    if not text or _LOGGING.match(normalize_food_text(text)):
+        return None
+    return {"request": _redacted_request(text)}
+
+
+def accepts_plan(evaluation, threshold):
+    return accepts_noul(evaluation, "deep", threshold)
 
 
 def verify_read_event(state):

@@ -2,7 +2,6 @@ from langgraph.graph import END, START, StateGraph
 
 from agentic.observability import annotate, span
 from agentic.tools.policy import continue_catalog_lookup
-from agentic.workflows.context import retrieve_graph_context
 from agentic.workflows.routing import (
     FastReadPlan,
     fast_answer_instruction,
@@ -12,7 +11,7 @@ from agentic.workflows.routing import (
 from agentic.workflows.state import AgentState
 
 
-def build_specialist_graph(agent, settings, graph_context, guarded):
+def build_specialist_graph(agent, settings, guarded):
     """Dựng subgraph chạy một agent chuyên trách và vòng tra catalog của nó."""
 
     async def jev_read(state, fast_plan):
@@ -59,14 +58,7 @@ def build_specialist_graph(agent, settings, graph_context, guarded):
         fast_plan = state.get("fast_read_plan") or {}
         if fast_plan.get("source") == "jev":
             return await jev_read(state, fast_plan)
-        # Lệnh ghi dựng sẵn (simple_writes) chạy không qua model, nên không ai đọc thẻ KG: bỏ lần đọc graph.
-        update = (
-            {}
-            if decision.get("code_call")
-            else await retrieve_graph_context(
-                state, [domain], settings=settings, graph_context=graph_context
-            )
-        )
+        update = {}
         # Vết định tuyến ghi agent nhận việc, một lần mỗi lần được giao (vòng tra catalog bên trong không ghi lại).
         trace = state.get("route_trace") or []
         entry = {"stage": "agent", "agent": agent.name, "domain": domain}

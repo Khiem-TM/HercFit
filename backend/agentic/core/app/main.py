@@ -46,7 +46,7 @@ async def manage_background_tasks(runtime, graph_context, store, settings: Agent
 
             tasks.append(asyncio.create_task(purge_forever(runtime)))
         if graph_context is not None:
-            tasks.append(asyncio.create_task(graph_context.warm_up()))
+            # keep_warm làm ấm các mẫu context graph ngay lúc khởi động rồi lặp lại định kỳ.
             tasks.append(asyncio.create_task(graph_context.keep_warm()))
         yield
     finally:
@@ -93,7 +93,15 @@ def create_agentic_app(
             tavily_key = (
                 settings.TAVILY_API_KEY.get_secret_value() if settings.TAVILY_API_KEY else ""
             )
-            tavily = tavily_client if tavily_client is not None else TavilyClient(tavily_key)
+            cache = None
+            if settings.AGENT_CACHE_ENABLED:
+                from agentic.memory.cache import AgentCache
+
+                cache = AgentCache.connect(settings)
+                stack.push_async_callback(cache.close)
+            tavily = (
+                tavily_client if tavily_client is not None else TavilyClient(tavily_key, cache=cache)
+            )
             stack.push_async_callback(tavily.close)
 
             jev = jev_client
@@ -121,13 +129,15 @@ def create_agentic_app(
                 settings,
                 graph_context=graph_context,
                 jev=jev_service,
+                cache=cache,
             )
-            runtime = Runtime(workflow, store, saver, settings, memory)
+            runtime = Runtime(workflow, store, saver, settings, memory, jev=jev_service)
 
             app.state.backend = backend
             app.state.graph_context = graph_context
             app.state.runtime = runtime
             app.state.models, app.state.settings = agent_models, settings
+            app.state.cache = cache
             # Gợi ý dinh dưỡng của thẻ món thiếu dùng chung client Tavily (và bộ đệm) với tra cứu.
             app.state.tavily = tavily
             async with manage_background_tasks(runtime, graph_context, store, settings):

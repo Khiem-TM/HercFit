@@ -6,7 +6,12 @@ from urllib.parse import urlparse
 
 import httpx
 
+from agentic.memory.cache import cache_key
 from agentic.observability import annotate, observed, span
+
+# Redis (L2) giữ kết quả web lâu hơn bộ đệm trong tiến trình (L1) và dùng chung giữa các tiến trình, qua lần reload.
+SEARCH_TTL_SECONDS = 24 * 3600
+EXTRACT_TTL_SECONDS = 24 * 3600
 
 
 def public_url(url):
@@ -39,13 +44,37 @@ class TavilyUnavailable(Exception):
 
 
 class TavilyClient:
-    def __init__(self, key="", transport=None):
+    def __init__(self, key="", transport=None, cache=None):
         self.key = key or ""
+        self.shared = cache
         headers = {"Authorization": "Bearer " + self.key} if self.key else {}
         self.http = httpx.AsyncClient(
             base_url="https://api.tavily.com", timeout=12, transport=transport, headers=headers
         )
         self.cache = OrderedDict()
+
+    def _remember(self, key, rows, seconds):
+        self.cache[key] = (time.monotonic() + seconds, rows)
+        self.cache.move_to_end(key)
+        while len(self.cache) > 128:
+            self.cache.popitem(last=False)
+
+    async def _cached(self, key):
+        """Cache-aside hai tầng: L1 trong tiến trình rồi L2 Redis; L2 hit được nạp lại vào L1."""
+        cached = self.cache.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        if self.shared is not None:
+            rows = await self.shared.get("tavily", cache_key(key))
+            if rows is not None:
+                self._remember(key, rows, 300)
+                return rows
+        return None
+
+    async def _store(self, key, rows, seconds):
+        self._remember(key, rows, min(seconds, 300))
+        if self.shared is not None:
+            await self.shared.set("tavily", cache_key(key), rows, seconds)
 
     async def close(self):
         await self.http.aclose()
@@ -82,11 +111,11 @@ class TavilyClient:
 
     @observed("tavily.search", "tool", capture=("query", "depth", "domains"), output=True)
     async def search(self, query, *, reserve=None, depth="advanced", domains=None):
-        key = (query.casefold().strip(), depth, tuple(domains or []))
-        cached = self.cache.get(key)
-        if cached and cached[0] > time.monotonic():
-            annotate(cache_hit=True, result_count=len(cached[1]))
-            return [dict(r) for r in cached[1]]
+        key = ("search", " ".join(query.casefold().split()), depth, tuple(domains or []))
+        cached = await self._cached(key)
+        if cached is not None:
+            annotate(cache_hit=True, result_count=len(cached))
+            return [dict(r) for r in cached]
         annotate(cache_hit=False)
         body = {
             "query": query,
@@ -106,21 +135,18 @@ class TavilyClient:
             for r in data.get("results", [])
             if public_url(r.get("url", ""))
         ][:6]
-        self.cache[key] = (time.monotonic() + 300, rows)
-        self.cache.move_to_end(key)
-        while len(self.cache) > 128:
-            self.cache.popitem(last=False)
+        await self._store(key, rows, SEARCH_TTL_SECONDS)
         annotate(result_count=len(rows))
         return [dict(r) for r in rows]
 
     @observed("tavily.search_images", "tool", capture=("query",), output=False)
     async def search_images(self, query, *, reserve=None, limit=4):
         """Ảnh minh hoạ cho tên thực phẩm/bài tập công khai; là ứng viên hiển thị, không bao giờ là bằng chứng."""
-        key = ("images", query.casefold().strip())
-        cached = self.cache.get(key)
-        if cached and cached[0] > time.monotonic():
-            annotate(cache_hit=True, result_count=len(cached[1]))
-            return [dict(r) for r in cached[1]]
+        key = ("images", " ".join(query.casefold().split()))
+        cached = await self._cached(key)
+        if cached is not None:
+            annotate(cache_hit=True, result_count=len(cached))
+            return [dict(r) for r in cached]
         annotate(cache_hit=False)
         body = {
             "query": query,
@@ -147,10 +173,7 @@ class TavilyClient:
                 rows.append({"url": url, "description": str(description or "")[:300]})
         rows = list({r["url"]: r for r in rows}.values())[:limit]
         # Câu trả lời rỗng ở phía nguồn hay chập chờn: thử lại sớm thay vì ghim chúng một giờ.
-        self.cache[key] = (time.monotonic() + (3600 if rows else 60), rows)
-        self.cache.move_to_end(key)
-        while len(self.cache) > 128:
-            self.cache.popitem(last=False)
+        await self._store(key, rows, 3600 if rows else 60)
         annotate(result_count=len(rows))
         return [dict(r) for r in rows]
 
@@ -159,12 +182,21 @@ class TavilyClient:
         urls = list(dict.fromkeys(u for u in urls if public_url(u)))[:3]
         if not urls:
             return []
-        data = await self._post(
-            "/extract", {"urls": urls, "extract_depth": "advanced", "format": "text"}, reserve
-        )
-        # failed_results không phải bằng chứng, kể cả khi toàn bộ lời gọi HTTP trả 200.
-        return [
-            {"url": r["url"], "raw_content": str(r.get("raw_content", ""))[:18000]}
-            for r in data.get("results", [])
-            if r.get("url") in urls
-        ]
+        # Cache theo từng URL: chỉ gọi (và chỉ trừ ngân sách web) cho các trang chưa có trong Redis.
+        keys = [cache_key(("extract", url)) for url in urls]
+        cached = await self.shared.get_many("tavily", keys) if self.shared is not None else [None] * len(urls)
+        found = {url: row for url, row in zip(urls, cached) if row is not None}
+        missing = [url for url in urls if url not in found]
+        if missing:
+            data = await self._post(
+                "/extract", {"urls": missing, "extract_depth": "advanced", "format": "text"}, reserve
+            )
+            # failed_results không phải bằng chứng, kể cả khi toàn bộ lời gọi HTTP trả 200.
+            for r in data.get("results", []):
+                if r.get("url") in missing:
+                    found[r["url"]] = {"url": r["url"], "raw_content": str(r.get("raw_content", ""))[:18000]}
+                    if self.shared is not None:
+                        await self.shared.set(
+                            "tavily", cache_key(("extract", r["url"])), found[r["url"]], EXTRACT_TTL_SECONDS
+                        )
+        return [found[url] for url in urls if url in found]

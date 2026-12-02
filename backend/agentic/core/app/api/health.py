@@ -22,6 +22,10 @@ async def ready(request: Request):
         if runtime.memory is not None:
             # Redis chỉ được báo cáo; checkpoint vẫn phục vụ chat khi Redis lỗi.
             result["session_memory"] = await runtime.memory.health()
+        cache = getattr(request.app.state, "cache", None)
+        if cache is not None:
+            # Cache-aside cũng chỉ được báo cáo: Redis lỗi thì research đi đường thường.
+            result["cache"] = await cache.health()
         return result
     except Exception:
         return JSONResponse({"status": "not_ready"}, status_code=503)

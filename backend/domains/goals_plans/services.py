@@ -8,8 +8,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from domains.goals_plans.models import Plan, TrainingPlan
-from domains.goals_plans.schemas import PlanCreate
+from domains.goals_plans.models import TrainingPlan
 from domains.shared.models import utc_now
 from domains.shared.services import UserService, require_found
 
@@ -173,27 +172,9 @@ class PlanService(UserService):
             self.session, entity_id, user_id=self.user_id, include_inactive=include_inactive,
         ), model.__name__)
 
-    async def list(self, model, options, *, plan_id=None):
-        if plan_id is not None:
-            await self.get(Plan, plan_id, include_inactive=options.include_inactive)
-        values = options.model_dump()
-        values["plan_id"] = plan_id
-        return await model.list_for_user(self.session, user_id=self.user_id, **values)
-
-    async def current(self, model=Plan, *, plan_id=None):
-        if plan_id is not None:
-            await self.get(Plan, plan_id)
+    async def current(self, model):
         # Trả None cho router thay vì ném lỗi: việc hết hạn phải được commit khi trả 404.
-        return await model.get_current_for_user(self.session, user_id=self.user_id, plan_id=plan_id)
-
-    @staticmethod
-    def manual_payload(payload):
-        return PlanCreate(**payload.to_payload(), source={"type": "USER"})
-
-    async def create(self, model, payload, *, plan_id=None):
-        kwargs = {"plan_id": plan_id} if model is not Plan else {}
-        data = self.manual_payload(payload) if model is Plan else payload
-        return await model.create_for_user(self.session, user_id=self.user_id, payload=data, **kwargs)
+        return await model.get_current_for_user(self.session, user_id=self.user_id)
 
     async def previous_training_plan(self):
         return await TrainingPlan.previous_for_user(self.session, user_id=self.user_id)
@@ -207,9 +188,8 @@ class PlanService(UserService):
         return require_found(await complete_entry(self, schedule_id, entry_id), "TrainingPlanEntry")
 
     async def replace(self, model, entity_id, payload):
-        data = self.manual_payload(payload) if model is Plan else payload
         return require_found(await model.replace_for_user(
-            self.session, entity_id, user_id=self.user_id, payload=data,
+            self.session, entity_id, user_id=self.user_id, payload=payload,
             expected_version_id=payload.expected_version_id,
         ), model.__name__)
 

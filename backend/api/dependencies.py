@@ -2,7 +2,6 @@
 
 from datetime import date
 from typing import Annotated, Literal
-from uuid import UUID
 
 from fastapi import Depends, Query
 from pydantic import AwareDatetime, ValidationError
@@ -13,7 +12,6 @@ from core.security import get_current_user
 from domains.body.schemas import BodyMetricQuery
 from domains.catalog.schemas import ExerciseKind, ExerciseQuery, FoodQuery
 from domains.catalog.services import CatalogService
-from domains.goals_plans.schemas import PlanQuery, PlanStatus
 from domains.goals_plans.services import PlanService
 from domains.identity.models import User
 from domains.identity.services import UserDataService
@@ -23,7 +21,6 @@ from domains.shared.schemas import (
     FoodSourceType,
     JournalQuery,
     Pagination,
-    ProgressRangeQuery,
     ScheduleEntryQuery,
     TimeZoneName,
 )
@@ -92,14 +89,6 @@ def get_exercise_query(pagination: PaginationDep, search: str | None = None,
     return validated_query(ExerciseQuery, **pagination.model_dump(), search=search, source_type=source_type, kind=kind)
 
 
-def get_plan_query(pagination: PaginationDep, status: PlanStatus | None = None, goal_id: UUID | None = None):
-    return validated_query(PlanQuery, **pagination.model_dump(), status=status, goal_id=goal_id)
-
-
-def get_schedule_query(pagination: PaginationDep, status: PlanStatus | None = None):
-    return validated_query(PlanQuery, **pagination.model_dump(), status=status)
-
-
 def get_entry_query(pagination: PaginationDep, on_date: date | None = None,
                     start_date: date | None = None, end_date: date | None = None):
     return validated_query(ScheduleEntryQuery, **pagination.model_dump(), on_date=on_date,
@@ -117,15 +106,8 @@ def get_date_range(start_date: date, end_date: date, timezone: TimeZoneName = "A
     return validated_query(DateRangeQuery, start_date=start_date, end_date=end_date, timezone=timezone)
 
 
-def get_progress_range(start_date: date | None = None, end_date: date | None = None):
-    return validated_query(ProgressRangeQuery, start_date=start_date, end_date=end_date)
-
-
 FoodQueryDep = Annotated[FoodQuery, Depends(get_food_query)]
 ExerciseQueryDep = Annotated[ExerciseQuery, Depends(get_exercise_query)]
-PlanQueryDep = Annotated[PlanQuery, Depends(get_plan_query)]
-ScheduleQueryDep = Annotated[PlanQuery, Depends(get_schedule_query)]
 ScheduleEntryQueryDep = Annotated[ScheduleEntryQuery, Depends(get_entry_query)]
 JournalQueryDep = Annotated[JournalQuery, Depends(get_journal_query)]
 DateRangeQueryDep = Annotated[DateRangeQuery, Depends(get_date_range)]
-ProgressRangeQueryDep = Annotated[ProgressRangeQuery, Depends(get_progress_range)]

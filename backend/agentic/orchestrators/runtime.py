@@ -33,6 +33,7 @@ from agentic.tools.output import carry_over
 
 # 'modes', không phải 'mode': _run_stream có biến cục bộ mode (kiểu sự kiện stream).
 from agentic.workflows import mode as modes
+from agentic.workflows.adaptive_router import JEV_MODE_QUESTIONS, accepts_plan, plan_mode_projection
 from agentic.workflows.state import initial_state
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,8 @@ def interrupted_reply(state, exc) -> str:
 
 
 class Runtime(MemoryLifecycle):
-    def __init__(self, graph, store, saver, settings: AgentSettings, memory=None):
+    def __init__(self, graph, store, saver, settings: AgentSettings, memory=None, jev=None):
+        self.jev = jev
         self.graph, self.store, self.saver, self.settings, self.memory = (
             graph,
             store,
@@ -493,31 +495,71 @@ class Runtime(MemoryLifecycle):
                         + carried
                     )
                 )
+
+            async def start(chat_mode, thread_id=None, gate=None):
+                thread_id = thread_id or str(uuid4())
+                annotate(business_run_id=thread_id, graph_thread_id=thread_id)
+                initial = initial_state(
+                    trace_context=durable_context(),
+                    messages=[*history, HumanMessage(content=payload.message)],
+                    user_id=user_id,
+                    session_id=payload.session_id,
+                    run_id=thread_id,
+                    generation=session["generation"],
+                    previous=previous,
+                    food_choices=[c.model_dump(mode="json") for c in payload.food_choices]
+                    if payload.food_choices
+                    else None,
+                    memory=None,
+                    mode=chat_mode,
+                )
+                if gate is not None:
+                    initial["jev_events"] = [gate]
+                    if chat_mode == modes.PLAN:
+                        initial["route_trace"] = [{"stage": "rule", "rule": "jev_plan_mode"}]
+                await self.graph.aupdate_state(self.config(thread_id), initial, as_node="__start__")
+                await self.store.bind(payload.session_id, thread_id)
+                await self.archive(await self.state(thread_id))
+                if emit:
+                    # Sự kiện đầu tiên của mỗi lượt chạy: client cần run_id để huỷ lượt này.
+                    await emit({"type": "run", "run_id": thread_id})
+                return await self._tracked(
+                    thread_id, user_id, "chat", self.run(None, thread_id, emit, chat_mode)
+                )
+
             thread_id = str(uuid4())
-            annotate(business_run_id=thread_id, graph_thread_id=thread_id)
-            initial = initial_state(
-                trace_context=durable_context(),
-                messages=[*history, HumanMessage(content=payload.message)],
-                user_id=user_id,
-                session_id=payload.session_id,
-                run_id=thread_id,
-                generation=session["generation"],
-                previous=previous,
-                food_choices=[c.model_dump(mode="json") for c in payload.food_choices]
-                if payload.food_choices
-                else None,
-                memory=None,
-                mode=payload.mode,
-            )
-            await self.graph.aupdate_state(self.config(thread_id), initial, as_node="__start__")
-            await self.store.bind(payload.session_id, thread_id)
-            await self.archive(await self.state(thread_id))
+            gate = await self.plan_gate(payload, thread_id, user_id)
+            chat_mode = modes.PLAN if gate and gate["accepted"] and gate.get("enforced") else payload.mode
+            response = await start(chat_mode, thread_id, gate)
+            if chat_mode != modes.NORMAL or response.suggested_mode != modes.PLAN or response.pending_action:
+                return response
+            # Không còn nút chọn chế độ: luật plan_mode_only phát hiện câu cần tư vấn chuyên sâu, Runtime chạy lại đúng
+            # câu đó ở chế độ Plan (client model, timeout, ngân sách tra cứu của Plan) thay vì trả lời mời. Lượt chat
+            # mới không thể đã ghi gì (mọi lệnh ghi chờ xác nhận) nên chạy lại không ghi trùng; lời mời "Đã lưu…, gửi
+            # riêng câu hỏi" chỉ còn ở lượt xác nhận (confirm), nơi không tự chuyển chế độ.
+            annotate(plan_escalation=True, escalated_from_run_id=response.run_id)
             if emit:
-                # Sự kiện đầu tiên: client cần run_id để huỷ lượt này.
-                await emit({"type": "run", "run_id": thread_id})
-            return await self._tracked(
-                thread_id, user_id, "chat", self.run(None, thread_id, emit, payload.mode)
-            )
+                await emit({"type": "progress", "node": "plan_escalation"})
+            return await start(modes.PLAN)
+
+    async def plan_gate(self, payload, run_id, user_id):
+        """Cổng Jev (phase 'mode'): tin nhắn cần tư vấn chuyên sâu bắt đầu thẳng ở chế độ Plan, bỏ qua lần router của
+        chế độ thường. None khi không hỏi; Jev không trả lời được hoặc nói không thì đi đường thường như trước, nơi luật
+        plan_mode_only vẫn chuyển sang Plan khi cần."""
+        if self.jev is None or payload.mode != modes.NORMAL or payload.food_choices:
+            return None
+        projection = plan_mode_projection(payload.message)
+        if projection is None:
+            return None
+        identity = {"run_id": run_id, "user_id": user_id, "session_id": payload.session_id}
+        evaluation = await self.jev.evaluate(identity, "mode", projection, JEV_MODE_QUESTIONS)
+        accepted = accepts_plan(evaluation, self.settings.JEV_PLAN_MIN_PROBABILITY)
+        annotate(
+            jev_plan_gate="applied" if accepted and evaluation.get("enforced")
+            else "shadow" if accepted
+            else "rejected"
+        )
+        return {**evaluation, "gate": "mode", "accepted": accepted}
 
     @observed("runtime.confirm", capture=("payload",))
     async def confirm(self, payload, user_id, emit=None):

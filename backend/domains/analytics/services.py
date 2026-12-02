@@ -10,7 +10,6 @@ from decimal import Decimal
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException
 from sqlalchemy import Date, case, func, select
 
 from domains.analytics import daily_health, health_rules
@@ -18,12 +17,11 @@ from domains.analytics.health_rules import Features, Profile, hm, vn
 from domains.analytics.schemas import (
     DailyProgressRead,
     MetricProgress,
-    PlanProgressRead,
     ProgressRead,
 )
 from domains.body.models import BodyMetric
 from domains.catalog.schemas import NUTRIENT_FIELDS
-from domains.goals_plans.models import Goal, Plan
+from domains.goals_plans.models import Goal
 from domains.health_records import ports, views
 from domains.health_records.schemas import HEALTH_PROVIDER, HealthOverviewQuery
 from domains.health_records.services import measured_resting_hr
@@ -561,22 +559,6 @@ def _metric(row, field, target):
     )
 
 
-async def summarize_plan(session, *, user_id, plan_id, start_date=None, end_date=None) -> PlanProgressRead:
-    """So sánh nhật ký với một kế hoạch tường minh trong quá khứ/hiện tại theo múi giờ riêng của nó."""
-    plan = await Plan.get_for_user(session, plan_id, user_id=user_id)
-    if plan is None:
-        raise HTTPException(404, "Plan not found")
-    options = DateRangeQuery(
-        start_date=start_date or plan.start_date, end_date=end_date or plan.end_date, timezone=plan.timezone,
-    )
-    if options.start_date < plan.start_date or options.end_date > plan.end_date:
-        raise HTTPException(422, "Progress dates must be within the plan")
-    days = await _summarize_days(session, user_id, options, plan)
-    return PlanProgressRead(
-        plan_id=plan.id, timezone=plan.timezone, start_date=options.start_date, end_date=options.end_date, days=days,
-    )
-
-
 async def summarize_user(session, *, user_id, options: DateRangeQuery) -> ProgressRead:
     """Tổng thực tế theo ngày mà không suy ra chỉ tiêu kế hoạch nào."""
     return ProgressRead(
@@ -585,7 +567,7 @@ async def summarize_user(session, *, user_id, options: DateRangeQuery) -> Progre
     )
 
 
-async def _summarize_days(session, user_id, options, plan=None):
+async def _summarize_days(session, user_id, options):
     from domains.health_records import views
     from domains.health_records.services import daily_expenditure
     from domains.training.services import daily_loads
@@ -602,13 +584,13 @@ async def _summarize_days(session, user_id, options, plan=None):
         meal, training = meals.get(day, {}), trainings.get(day, {})
         days.append(DailyProgressRead(
             date=day, meal_count=meal.get("count", 0), training_count=training.get("count", 0),
-            calories_in=_metric(meal, "energy_kcal", getattr(plan, "calories_in_kcal", None)),
+            calories_in=_metric(meal, "energy_kcal", None),
             exercise_calories=_metric({"energy_kcal": Decimal(str(exercise[day]))} if day in exercise else {},
-                                      "energy_kcal", getattr(plan, "exercise_calories_kcal", None)),
-            calories_out_target=getattr(plan, "calories_out_kcal", None),
+                                      "energy_kcal", None),
+            calories_out_target=None,
             calories_out_actual=expenditure.get(day),
             training_load=loads.get(day, Decimal(0)),
-            **{field: _metric(meal, field, getattr(plan, field, None)) for field in NUTRIENT_FIELDS if field != "energy_kcal"},
+            **{field: _metric(meal, field, None) for field in NUTRIENT_FIELDS if field != "energy_kcal"},
         ))
         day += timedelta(days=1)
     return days

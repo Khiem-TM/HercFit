@@ -50,9 +50,9 @@ PERSONAL_ROUTING = get_prompt("orchestration.personal", "v2")
 PERSONAL_ANSWER = get_prompt("orchestration.personal_answer", "v2")
 NORMAL_ROUTING_PROMPT = get_prompt("orchestration.route_normal", "v8")
 PLAN_ROUTING = get_prompt("orchestration.plan", "v3")
-PLAN_MODE_REPLY = get_prompt("orchestration.plan_mode_reply", "v3")
+PLAN_MODE_REPLY = get_prompt("orchestration.plan_mode_reply", "v4")
 # Lệnh ghi thuộc miền chỉ có ở chế độ Plan (mục tiêu): lời mời nói đúng việc người dùng yêu cầu, không gọi nó là tư vấn.
-PLAN_MODE_WRITE_REPLY = get_prompt("orchestration.plan_mode_write_reply", "v1")
+PLAN_MODE_WRITE_REPLY = get_prompt("orchestration.plan_mode_write_reply", "v2")
 
 
 def local_now_minute():

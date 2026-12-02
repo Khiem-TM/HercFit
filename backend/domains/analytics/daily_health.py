@@ -167,15 +167,6 @@ async def baselines(session, user_id: UUID, as_of: date, window_days: int = 28) 
     return result
 
 
-async def baselines_for(session, user_id: UUID, end: date, window_days: int,
-                        today: date | None = None) -> dict[str, Baseline]:
-    """Đường nền cho một báo cáo kết thúc ở `end`: chỉ các ngày đã trọn (trước hôm nay)."""
-    from datetime import datetime, timezone
-
-    today = today or datetime.now(timezone.utc).date()
-    return await baselines(session, user_id, min(end + timedelta(days=1), today), window_days)
-
-
 # --------------------------------------------------------------------------------------------------
 # Analytics Engine: hàm thuần trên các dòng theo ngày (DailyHealthRead hoặc bất kỳ đối tượng cùng thuộc tính).
 #

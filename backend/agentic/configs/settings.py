@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import DotEnvSettingsSource, SettingsConfigDict
 
 from agentic.agents.roster import AGENTS
@@ -41,7 +41,9 @@ def canonical_source(source):
 
 JEV_READ_MODEL = "typesafe/jev-1.14-20261014"
 JEV_READ_DEADLINE_SECONDS = 1.25
-JevPhase = Literal["routing", "local", "final"]
+# Cổng chọn chế độ chạy trước mọi tin nhắn ở chế độ thường: quá hạn thì đi đường thường, không chờ thêm.
+JEV_MODE_DEADLINE_SECONDS = 1.25
+JevPhase = Literal["routing", "local", "final", "mode"]
 
 
 class AgentSettings(OpenRouterSettings):
@@ -80,21 +82,12 @@ class AgentSettings(OpenRouterSettings):
     AGENT_MODEL_TIMEOUT_SECONDS: float = Field(default=20, gt=0)
     # Tin nhắn nhiều ý (RouteDecision.tasks) chạy song song ở các agent chuyên trách; False: luôn tuần tự như trước.
     PARALLEL_AGENTS: bool = True
-    # Endpoint tương thích OpenAI thứ hai (tuỳ chọn), dùng khi endpoint chính lỗi hoặc timeout.
-    FALLBACK_PROVIDER: Literal["openrouter", "openai", "openai_compatible"] | None = None
-    FALLBACK_MODEL: str | None = None
-    FALLBACK_BASE_URL: str | None = None
-    FALLBACK_API_KEY: SecretStr | None = None
     # Stream token câu trả lời tới client (chỉ model trả lời được stream; các lần gọi tool và
     # định tuyến không stream để kiểm tra schema trước khi thực thi).
     STREAM_RESPONSE_TOKENS: bool = True
     # Yêu cầu nhà cung cấp gửi số liệu sử dụng trong phản hồi stream (stream_options.include_usage).
     MODEL_STREAM_USAGE: bool = True
     SSE_HEARTBEAT_SECONDS: float = Field(default=15, gt=0)
-    # Lớp hội thoại giọng nói (LiveKit): thiếu một trong ba thì POST /chat/voice/token trả 503.
-    LIVEKIT_URL: str | None = None
-    LIVEKIT_API_KEY: str | None = None
-    LIVEKIT_API_SECRET: SecretStr | None = None
     TAVILY_API_KEY: SecretStr | None = None
     AGENT_DATABASE_URL: SecretStr = SecretStr(
         "postgresql://hercfit:hercfit_secret@localhost:5432/hercfit_db"
@@ -114,27 +107,32 @@ class AgentSettings(OpenRouterSettings):
     AGENT_SERVICE_SECRET: SecretStr | None = None
     # Quên output của tool sức khoẻ, thẻ ngữ cảnh và bộ nhớ phiên khi người dùng thu hồi consent.
     CONSENT_PURGE_ENABLED: bool = True
-    # Nguồn ngữ cảnh cá nhân của một lượt (personal_context.sources); khớp personal_context.DEFAULT_SOURCES. kg_facts
-    # (thẻ KG tĩnh) tắt mặc định theo E5 2026-11-18; thí nghiệm E5 bật lại từng nguồn qua biến này.
-    CONTEXT_SOURCES: list[Literal["card", "kg_facts", "context_graph", "backend_reads"]] = [
+    # Nguồn ngữ cảnh cá nhân của một lượt (personal_context.sources); khớp personal_context.DEFAULT_SOURCES.
+    CONTEXT_SOURCES: list[Literal["card", "context_graph", "backend_reads"]] = [
         "card",
         "context_graph",
         "backend_reads",
     ]
     JEV_MODE: Literal["off", "shadow", "enforce"] = "off"
+    # Jev System One qua OpenRouter (POST {JEV_BASE_URL}/systemone), cùng khoá với các LLM.
     JEV_BASE_URL: str = Field(
-        default="https://litellm.otanicloud.link/v1",
+        default="https://openrouter.ai/api/v1",
         validation_alias=AliasChoices("JEV_BASE_URL", "JEV_GATEWAY_URL"),
     )
+    # Để trống thì dùng OPENROUTER_API_KEY (xem jev_key_from_openrouter).
     JEV_API_KEY: SecretStr | None = None
     JEV_MODEL: str | None = None
     JEV_TIMEOUT_SECONDS: float = Field(default=3, gt=0, le=10)
     JEV_ENFORCE_PERCENT: int = Field(default=100, ge=0, le=100)
     JEV_ROUTING_PROFILE: Literal["legacy", "verify_read"] = "legacy"
     JEV_READ_MIN_PROBABILITY: float = Field(default=0.70, ge=0, le=1)
-    JEV_ENABLED_PHASES: list[JevPhase] = ["routing", "local", "final"]
+    # Cổng chế độ (phase 'mode'): xác suất "cần chế độ Plan" tối thiểu để bắt đầu thẳng ở chế độ Plan. Hiệu chỉnh 30/11 trên
+    # typesafe/jev-1.14-20261014 qua OpenRouter (45 ca tổng hợp): ca thường cao nhất 0,53, ca Plan thấp nhất 0,85 trừ một
+    # ngoại lệ; 0,70 cho precision 1,0, recall 0,96 (evaluation/jev_mode_gate.py).
+    JEV_PLAN_MIN_PROBABILITY: float = Field(default=0.70, ge=0, le=1)
+    JEV_ENABLED_PHASES: list[JevPhase] = ["routing", "local", "final", "mode"]
     # Các cổng mà một lượt chạy 'enforce' được phép thay đổi quyết định; cổng còn lại chỉ ghi nhận như 'shadow'.
-    JEV_ENFORCE_PHASES: list[JevPhase] = ["routing", "local", "final"]
+    JEV_ENFORCE_PHASES: list[JevPhase] = ["routing", "local", "final", "mode"]
     JEV_POLICY_VERSION: str = Field(default="v1", min_length=1, max_length=64)
     JEV_INPUT_PRICE_PER_MILLION: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     JEV_OUTPUT_PRICE_PER_MILLION: float | None = Field(default=None, ge=0, allow_inf_nan=False)
@@ -147,10 +145,6 @@ class AgentSettings(OpenRouterSettings):
     NEO4J_PASSWORD: SecretStr | None = None
     NEO4J_DATABASE: str = "neo4j"
     KG_BACKEND_DATABASE_URL: SecretStr | None = None
-    KG_RETRIEVAL_TIMEOUT_MS: int = Field(default=150, ge=1, le=5000)
-    KG_FACT_LIMIT: int = Field(default=12, ge=1, le=12)
-    KG_EPISODE_LIMIT: int = Field(default=3, ge=0, le=3)
-    KG_CONTEXT_TOKEN_BUDGET: int = Field(default=1500, ge=100, le=1500)
     KG_BUSINESS_RETENTION_DAYS: int = Field(default=90, ge=1)
     KG_MEMORY_RETENTION_DAYS: int = Field(default=30, ge=1)
     KG_WORKER_POLL_SECONDS: float = Field(default=1, gt=0)
@@ -175,6 +169,8 @@ class AgentSettings(OpenRouterSettings):
     REDIS_KEY_PREFIX: str = Field(default="hf:agent", min_length=1, max_length=64)
     REDIS_TIMEOUT_MS: int = Field(default=100, ge=10, le=2000)
     SESSION_MEMORY_MODE: Literal["off", "shadow", "on"] = "off"
+    # Cache-aside dùng chung Redis: bằng chứng research đã kiểm chứng (7 ngày) và kết quả Tavily (24 h).
+    AGENT_CACHE_ENABLED: bool = False
     SESSION_MEMORY_TTL_SECONDS: int = Field(default=30 * 24 * 3600, gt=0)
     SESSION_MEMORY_MAX_TURNS: int = Field(default=200, ge=10, le=1000)
     # Số tin nhắn nguyên văn mang vào mỗi lượt; 40 khớp với hành vi chỉ dùng checkpoint.
@@ -190,6 +186,13 @@ class AgentSettings(OpenRouterSettings):
         "http://localhost:5174",
         "http://127.0.0.1:5174",
     ]
+
+    @model_validator(mode="after")
+    def jev_key_from_openrouter(self):
+        # Jev chạy qua OpenRouter như các LLM: một khoá cho cả hai, trừ khi gateway riêng được cấu hình khoá riêng.
+        if self.JEV_API_KEY is None:
+            self.JEV_API_KEY = self.OPENROUTER_API_KEY
+        return self
 
     @field_validator("AGENT_MODELS")
     @classmethod
@@ -227,6 +230,8 @@ class AgentSettings(OpenRouterSettings):
             raise ValueError("TAVILY_API_KEY is required")
         if self.SESSION_MEMORY_MODE != "off" and not self.REDIS_URL:
             raise ValueError("REDIS_URL is required when SESSION_MEMORY_MODE is enabled")
+        if self.AGENT_CACHE_ENABLED and not self.REDIS_URL:
+            raise ValueError("REDIS_URL is required when AGENT_CACHE_ENABLED is true")
 
     def check_jev(self, *, require_model=True):
         from urllib.parse import urlsplit
@@ -248,7 +253,7 @@ class AgentSettings(OpenRouterSettings):
                 "JEV_MODEL is required; discover the gateway model using agentic.scripts.jev_preflight"
             )
         if not self.JEV_API_KEY or not self.JEV_API_KEY.get_secret_value().strip():
-            raise ValueError("JEV_API_KEY (gateway virtual key) is required when Jev is enabled")
+            raise ValueError("JEV_API_KEY or OPENROUTER_API_KEY is required when Jev is enabled")
 
     @property
     def model_api_key(self):
@@ -262,8 +267,9 @@ class AgentSettings(OpenRouterSettings):
 
     @property
     def session_lease_seconds(self):
-        # Bao trùm cả lượt chạy cùng phần ghi nhật ký; lease bị bỏ dở sẽ tự hết hạn.
-        return max(self.RUN_TIMEOUT_SECONDS, self.PLAN_RUN_TIMEOUT_SECONDS) + 60
+        # Bao trùm cả lượt chạy cùng phần ghi nhật ký; lease bị bỏ dở sẽ tự hết hạn. Một tin nhắn có thể chạy hai
+        # lượt: lượt thường rồi lượt Plan khi Runtime tự chuyển chế độ.
+        return self.RUN_TIMEOUT_SECONDS + self.PLAN_RUN_TIMEOUT_SECONDS + 60
 
 
 agent_settings = AgentSettings()

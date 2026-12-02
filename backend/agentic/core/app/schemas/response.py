@@ -358,7 +358,8 @@ class ChatResponse(BaseModel):
     illustrations: list[Illustration] = Field(default_factory=list)
     sources: list[dict[str, Any]] = Field(default_factory=list)
     tool_outputs: list[dict[str, Any]] = Field(default_factory=list)
-    # Chế độ của lượt chạy; suggested_mode='plan' khi chế độ ghi nhanh mời người dùng hỏi lại ở chế độ Plan.
+    # Chế độ của lượt chạy ('plan' khi Runtime đã tự chuyển sang tư vấn chuyên sâu); suggested_mode='plan' khi lượt
+    # thường đã ghi dữ liệu nên không tự chuyển và nhờ người dùng gửi riêng câu hỏi tư vấn.
     mode: Literal["normal", "plan"] | None = None
     suggested_mode: Literal["plan"] | None = None
 

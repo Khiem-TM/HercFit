@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
 # HercFit - Development Environment Launcher (dev_up.sh)
-# Khởi chạy toàn bộ hệ thống HercFit: Database (PostgreSQL), Backend API,
-# Streamlit UI (tuỳ chọn) và Frontend Web App.
+# Khởi chạy toàn bộ hệ thống HercFit: Database (PostgreSQL), Backend API
+# và Frontend Web App.
 # =============================================================================
 
 set -euo pipefail
@@ -72,8 +72,7 @@ ${BOLD}Options:${NC}
   --frontend-only   Chỉ chạy landing page, không cần Docker hoặc Backend
   --local           Chạy PostgreSQL trên Docker, còn Backend & Frontend chạy trực tiếp trên máy host
   --memory          Khởi chạy thêm Redis cho session memory của agent (SESSION_MEMORY_MODE mặc định off)
-  --voice           Khởi chạy thêm worker giọng nói LiveKit (cần LIVEKIT_* trong backend/agentic/.env)
-  --no-build       Không build lại Docker image khi khởi chạy
+  --no-build        Không build lại Docker image khi khởi chạy
   -h, --help        Hiển thị hướng dẫn này
 
 ${BOLD}Chạy nhanh landing page:${NC}
@@ -86,9 +85,7 @@ ${BOLD}Chạy nhanh landing page:${NC}
 # Parse arguments
 COMMAND="up"
 DETACH=false
-WITH_UI=false
 WITH_MEMORY=false
-WITH_VOICE=false
 DB_ONLY=false
 FRONTEND_ONLY=false
 LOCAL_MODE=false
@@ -104,24 +101,12 @@ while [[ $# -gt 0 ]]; do
             DETACH=true
             shift
             ;;
-        --ui|--streamlit|--full)
-            log_warn "Streamlit UI đã được gỡ bỏ (không còn streamlit_app.py); bỏ qua ${1}."
-            shift
-            ;;
         --db-only)
             DB_ONLY=true
             shift
             ;;
-        --kg)
-            log_warn "Knowledge Graph (Neo4j + worker) luôn được khởi chạy; bỏ qua --kg."
-            shift
-            ;;
         --memory)
             WITH_MEMORY=true
-            shift
-            ;;
-        --voice)
-            WITH_VOICE=true
             shift
             ;;
         --frontend-only)
@@ -148,8 +133,8 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ "${FRONTEND_ONLY}" == true ]] && { [[ "${DB_ONLY}" == true ]] || [[ "${LOCAL_MODE}" == true ]] || [[ "${WITH_UI}" == true ]] || [[ "${WITH_MEMORY}" == true ]]; }; then
-    log_error "--frontend-only không kết hợp với --db-only, --local, --ui hoặc --memory."
+if [[ "${FRONTEND_ONLY}" == true ]] && { [[ "${DB_ONLY}" == true ]] || [[ "${LOCAL_MODE}" == true ]] || [[ "${WITH_MEMORY}" == true ]]; }; then
+    log_error "--frontend-only không kết hợp với --db-only, --local hoặc --memory."
     exit 1
 fi
 
@@ -277,9 +262,6 @@ print_summary() {
         echo -e "  • ${BOLD}Swagger API Docs:${NC} http://localhost:${PORT:-8080}/docs"
         echo -e "  • ${BOLD}Health Check:${NC}     http://localhost:${PORT:-8080}/health"
     fi
-    if [[ "${WITH_UI}" == true ]]; then
-        echo -e "  • ${BOLD}Streamlit UI:${NC}     http://localhost:${STREAMLIT_PORT:-8501}"
-    fi
     echo -e "  • ${BOLD}Neo4j Browser:${NC}    http://localhost:${NEO4J_HTTP_PORT:-7474} (Knowledge Graph)"
     if [[ "${WITH_MEMORY}" == true ]]; then
         echo -e "  • ${BOLD}Redis memory:${NC}     localhost:${REDIS_PORT:-6379} (SESSION_MEMORY_MODE=${SESSION_MEMORY_MODE:-off})"
@@ -325,25 +307,23 @@ case "${COMMAND}" in
     down|stop)
         log_info "Đang dừng toàn bộ dịch vụ HercFit..."
         stop_frontend
-        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile full --profile memory --profile voice down
+        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile memory down
         log_success "Đã dừng toàn bộ hệ thống."
         ;;
 
     restart)
         log_info "Đang khởi động lại hệ thống HercFit..."
         stop_frontend
-        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile full --profile memory --profile voice down
+        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile memory down
         RESTART_ARGS=(up)
         [[ "${WITH_MEMORY}" == true ]] && RESTART_ARGS+=(--memory)
-        [[ "${WITH_VOICE}" == true ]] && RESTART_ARGS+=(--voice)
         [[ "${LOCAL_MODE}" == true ]] && RESTART_ARGS+=(--local)
-        [[ "${WITH_UI}" == true ]] && RESTART_ARGS+=(--ui)
         [[ "${DETACH}" == true ]] && RESTART_ARGS+=(--detach)
         exec "$0" "${RESTART_ARGS[@]}"
         ;;
 
     logs)
-        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile full --profile memory --profile voice logs -f
+        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile memory logs -f
         ;;
 
     status)
@@ -352,7 +332,7 @@ case "${COMMAND}" in
         else
             log_info "Frontend chưa chạy."
         fi
-        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile full --profile memory --profile voice ps
+        ${COMPOSE_CMD} -f "${COMPOSE_FILE}" --profile memory ps
         ;;
 
     up)
@@ -418,14 +398,8 @@ case "${COMMAND}" in
 
         # Standard Docker mode for Backend + Database
         PROFILE_ARGS=()
-        if [[ "${WITH_UI}" == true ]]; then
-            PROFILE_ARGS+=(--profile ui)
-        fi
         if [[ "${WITH_MEMORY}" == true ]]; then
             PROFILE_ARGS+=(--profile memory)
-        fi
-        if [[ "${WITH_VOICE}" == true ]]; then
-            PROFILE_ARGS+=(--profile voice)
         fi
 
         log_info "Đang khởi chạy hạ tầng Backend & Database qua Docker Compose..."

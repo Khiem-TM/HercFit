@@ -16,7 +16,6 @@ from agentic.services import personal_context
 from agentic.services.write_reply import executed_writes
 from agentic.workflows import delegation, mode
 from agentic.workflows.adaptive_router import verify_read_event
-from agentic.workflows.context import decision_domains, retrieve_graph_context
 from agentic.workflows.routing import (
     fast_reads_enabled,
     latest_request,
@@ -26,12 +25,12 @@ from agentic.workflows.specialist_graph import build_specialist_graph
 from agentic.workflows.state import AgentState
 
 
-def build_workflow(models, store, saver, tavily, settings, graph_context=None, jev=None):
+def build_workflow(models, store, saver, tavily, settings, graph_context=None, jev=None, cache=None):
     models = MeasuredModels(models)
     orchestrator = OrchestrationAgent(models, settings, jev=jev)
     tool = ToolAgent(models, store, settings)
     specialists = {agent.name: agent(models, store, settings) for agent in SPECIALISTS}
-    research = ResearchV2(models, tavily, store, settings, jev=jev)
+    research = ResearchV2(models, tavily, store, settings, jev=jev, cache=cache)
     graph = StateGraph(AgentState)
 
     async def guarded(fn, state, node, agent=None):
@@ -57,21 +56,6 @@ def build_workflow(models, store, saver, tavily, settings, graph_context=None, j
             return {**update, **result}
         current.update(result)
         decision = result.get("decision") or {}
-        # Nạp ngữ cảnh chung cho các nhánh song song trước khi giao việc.
-        named = [
-            d
-            for task in [decision, *(decision.get("delegated_tasks") or [])]
-            for d in decision_domains(task)
-        ]
-        missed = list(dict.fromkeys(named))
-        if missed:
-            update = {
-                **update,
-                **await retrieve_graph_context(
-                    current, missed, settings=settings, graph_context=graph_context
-                ),
-            }
-            current.update(update)
         if (state.get("turn") or {}).get("run_id") != state.get("run_id") and decision:
             # Quyết định định tuyến đầu tiên đặt tên cho lượt; các quyết định sau chỉ tiếp nối nó.
             result["turn"] = {
@@ -276,7 +260,7 @@ def build_workflow(models, store, saver, tavily, settings, graph_context=None, j
         return delegation.next_card(state, await guarded(tool.execute, state, "execute"))
 
     subgraphs = {
-        name: build_specialist_graph(agent, settings, graph_context, guarded)
+        name: build_specialist_graph(agent, settings, guarded)
         for name, agent in specialists.items()
     }
 

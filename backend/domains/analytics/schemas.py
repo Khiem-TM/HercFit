@@ -4,7 +4,6 @@ from datetime import date, datetime
 from datetime import date as Date
 from decimal import Decimal
 from typing import Any, Literal
-from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -202,5 +201,3 @@ class ProgressRead(ReadSchema):
     days: list[DailyProgressRead]
 
 
-class PlanProgressRead(ProgressRead):
-    plan_id: UUID

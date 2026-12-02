@@ -35,13 +35,13 @@
         <p
           class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
         >
-          Câu gõ hoặc nói đi qua luật của code trước: câu ghi đơn giản khớp danh
+          Câu chat đi qua luật của code trước: câu ghi đơn giản khớp danh
           mục đi đường nhanh, câu nhiều việc được tách cho các agent.
         </p>
         <div
           class="mt-space-lg pt-space-sm border-t border-outline-variant/20 font-label-telemetry text-[10px] text-outline"
         >
-          INPUT // CHAT · GIỌNG NÓI
+          INPUT // CHAT
         </div>
       </div>
 
@@ -90,7 +90,7 @@
           class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed"
         >
           Lệnh ghi dừng ở thẻ xác nhận có phiên bản và hạn dùng: xem lại, sửa,
-          duyệt hoặc từ chối, bằng nút hoặc bằng câu nói.
+          duyệt hoặc từ chối ngay trên thẻ.
         </p>
         <div
           class="mt-space-lg pt-space-sm border-t border-outline-variant/20 font-label-telemetry text-[10px] text-outline"

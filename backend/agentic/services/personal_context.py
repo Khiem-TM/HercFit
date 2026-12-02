@@ -23,11 +23,9 @@ CARD_KEYS = frozenset(
     {"today", "profile", "body", "athlete", "running", "training_4w", "inventory"}
 )
 TIMEZONE = "Asia/Ho_Chi_Minh"
-# Nguồn ngữ cảnh cá nhân của một lượt: thẻ hồ sơ (decide_step), sự kiện KG kiểu cũ (retrieve_graph_context), context
-# graph của câu hỏi (nút context_graph), các lần đọc backend của nút context.
-SOURCES = ("card", "kg_facts", "context_graph", "backend_reads")
-# Mặc định từ E5 (2026-11-18, docs/evaluation/E5-context-sources.md): context graph thêm 9 ca đúng, 0 ca sai so với chỉ
-# đọc backend; kg_facts không thêm ca đúng nào (0/1) mà tốn thêm ~1.400 token vào mỗi lượt, nên tắt mặc định (code giữ).
+# Nguồn ngữ cảnh cá nhân của một lượt: thẻ hồ sơ (decide_step), context graph của câu hỏi (nút context_graph),
+# các lần đọc backend của nút context. Theo E5 (2026-11-18): context graph thêm 9 ca đúng, 0 ca sai so với chỉ đọc backend.
+SOURCES = ("card", "context_graph", "backend_reads")
 DEFAULT_SOURCES = ("card", "context_graph", "backend_reads")
 
 # Cách diễn đạt khiến yêu cầu nói về chính người dùng này (không dấu, chữ thường).

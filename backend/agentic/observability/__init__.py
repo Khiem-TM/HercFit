@@ -6,6 +6,7 @@ from agentic.observability.tracing import (
     observed,
     observer,
     outcome,
+    score,
     span,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "observed",
     "observer",
     "outcome",
+    "score",
     "span",
 ]

@@ -253,7 +253,6 @@ class AgentState(TypedDict, total=False):
     sources: list[dict[str, Any]]
     candidate: dict[str, Any] | None
     error: str | None
-    graph_context: dict[str, Any] | None
     # G_C của lượt chạy (knowledge_graph/context/graph.ContextGraph), một lần mỗi lượt.
     context_graph: dict[str, Any] | None
     context_graph_run_id: str | None
@@ -261,9 +260,6 @@ class AgentState(TypedDict, total=False):
     prev_run_id: str | None
     action_decision: str | None
     edited_fields: list[str]
-    graph_retrieval_attempted: bool
-    graph_context_domains: list[str]
-    graph_context_run_id: str | None
     turn: dict[str, Any] | None
     fast_read_plan: dict[str, Any] | None
     fast_read_complete: bool
@@ -328,10 +324,6 @@ def initial_state(
         "food_gap": food_gap.carried(previous),
         "food_choices": food_choices,
         "replying_to_form": previous.get("status") == "needs_input",
-        "graph_context": None,
-        "graph_retrieval_attempted": False,
-        "graph_context_run_id": None,
-        "graph_context_domains": [],
         "context_graph": None,
         "context_graph_run_id": None,
         "prev_run_id": previous.get("run_id"),

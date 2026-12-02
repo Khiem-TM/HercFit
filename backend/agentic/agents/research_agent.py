@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import unicodedata
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
@@ -12,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from agentic.configs.settings import AgentSettings
 from agentic.core.context import request_context
 from agentic.embedding.core import is_english
+from agentic.memory.cache import cache_key
 from agentic.observability import annotate
 from agentic.prompts.registry import get_prompt, get_questions
 from agentic.research.contracts import (
@@ -70,6 +72,16 @@ PROMPT = get_prompt("research.extract")
 SUPPLEMENT_MIN_SECONDS = 15
 VALIDATE_RESERVE_SECONDS = 8
 _deadline = ContextVar("research_deadline", default=None)
+# Cache-aside cho bằng chứng câu hỏi tri thức (tài liệu + bản nháp sau gather/synthesize): nguồn công khai, truy vấn đã
+# qua public_queries, nên mọi người dùng dùng chung. Tăng phiên bản khi nạp lại cơ sở tri thức.
+EVIDENCE_CACHE_VERSION = "research-v1"
+EVIDENCE_TTL_SECONDS = 7 * 24 * 3600
+EVIDENCE_FIELDS = ("documents", "draft", "retrieval_status", "english_query", "web_fallback_done")
+PROMPT_DIGEST = hashlib.sha256(PROMPT.encode()).hexdigest()[:16]
+
+
+def _normalized(text):
+    return " ".join(unicodedata.normalize("NFC", text or "").casefold().split())
 
 
 def seconds_left():
@@ -213,9 +225,9 @@ def catalog_followup(target, claims, documents):
 
 
 class ResearchV2:
-    def __init__(self, models, tavily, store, settings: AgentSettings, jev=None):
+    def __init__(self, models, tavily, store, settings: AgentSettings, jev=None, cache=None):
         self.models, self.tavily, self.store, self.settings = models, tavily, store, settings
-        self.jev = jev
+        self.jev, self.cache = jev, cache
 
         def observed(fn, name):
             async def call(state):
@@ -481,8 +493,42 @@ class ResearchV2:
             )
         return update
 
+    def evidence_key(self, state, work):
+        """Khoá của bằng chứng: mọi thứ quyết định tài liệu và bản nháp, không có gì riêng của người dùng ngoài
+        mô tả trình độ thô dùng khi truy hồi."""
+        decision, policy, plan = state["decision"], mode.policy(state), work["plan"]
+        descriptor = (
+            personal_context.retrieval_descriptor(
+                state.get("user_context"), decision.get("topic") or "general"
+            )
+            if decision.get("personalize")
+            else None
+        )
+        models = getattr(self.settings, "AGENT_MODELS", None) or {}
+        return cache_key([
+            EVIDENCE_CACHE_VERSION,
+            PROMPT_DIGEST,
+            models.get("research") or getattr(self.settings, "DEFAULT_MODEL", None),
+            bool(getattr(self.settings, "RAG_ENABLED", False)),
+            AUTHORITATIVE_DOMAINS,
+            plan["intent"],
+            policy.deep,
+            policy.documents,
+            _normalized(plan["target"]),
+            [_normalized(q) for q in plan["queries"]],
+            descriptor,
+        ])
+
     async def gather(self, state):
         work = dict(state["research_work"])
+        if work["qa"] and self.cache is not None:
+            work["cache_key"] = self.evidence_key(state, work)
+            hit = await self.cache.get("research", work["cache_key"])
+            if hit:
+                # Cache hit: bỏ qua truy hồi, web, Jev local và bản nháp LLM; validate vẫn kiểm lại như mọi lượt.
+                work.update({k: hit.get(k) for k in EVIDENCE_FIELDS}, cached=True)
+                work["illustrations"] = hit.get("illustrations") or []
+                return {"research_work": work}
         docs = {}
         ctx = request_context.get()
         query = work["plan"]["target"]
@@ -680,6 +726,8 @@ class ResearchV2:
 
     async def synthesize(self, state):
         work = dict(state["research_work"])
+        if work.get("cached"):
+            return {"research_work": work}
         if not work["documents"]:
             work["draft"] = ResearchDraft(missing_fields=["nguồn xác minh"]).model_dump()
             return {"research_work": work}
@@ -899,13 +947,25 @@ class ResearchV2:
         async def image_budget(kind):
             await reserve(self.store, state["run_id"], kind)
 
-        images = (
-            await find_illustrations(
-                self.tavily, work["plan"]["target"], domain, reserve=image_budget
+        if work.get("cached"):
+            # Ảnh đã tìm ở lượt miss (kể cả khi lần tìm ảnh hết 2 s và rỗng): không tìm lại khi hit.
+            images = work.get("illustrations") or []
+        else:
+            images = (
+                await find_illustrations(
+                    self.tavily, work["plan"]["target"], domain, reserve=image_budget
+                )
+                if complete or choice
+                else []
             )
-            if complete or choice
-            else []
-        )
+        if complete and work.get("cache_key") and not work.get("cached"):
+            # Chỉ bằng chứng đã đủ mới được cache: thiếu nguồn hay mâu thuẫn thì lần sau tra lại.
+            await self.cache.set(
+                "research",
+                work["cache_key"],
+                {**{k: work.get(k) for k in EVIDENCE_FIELDS}, "illustrations": images},
+                EVIDENCE_TTL_SECONDS,
+            )
         if candidate is not None:
             candidate["missing_fields"] = missing
             candidate["conflicts"] = conflicts
@@ -947,6 +1007,7 @@ class ResearchV2:
                         "documents": len(work["documents"]),
                         "claims": len(draft.claims),
                         "verified": len(checked),
+                        "cached": bool(work.get("cached")),
                     },
                 ],
             )

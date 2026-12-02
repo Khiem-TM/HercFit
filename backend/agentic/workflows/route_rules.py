@@ -780,7 +780,8 @@ def plan_mode_only(decision, ctx):
         decision.personalize, decision.topic = False, None
         decision.instruction = ctx.verdict.guidance
         return Applied(decision, "safety_before_plan")
-    # Chế độ ghi nhanh không tư vấn từ trí nhớ của model: mời người dùng hỏi lại ở chế độ Plan.
+    # Chế độ ghi nhanh không tư vấn từ trí nhớ của model: đánh dấu suggested_mode=plan để Runtime chạy lại câu này ở chế
+    # độ Plan; lời mời chỉ đến người dùng khi lượt này đã ghi dữ liệu.
     decision.action, decision.next_agent, decision.missing_fields = "answer", "orchestrator", []
     decision.personalize, decision.topic = False, None
     return Applied(decision, "plan_mode_only", {"redirect": True})

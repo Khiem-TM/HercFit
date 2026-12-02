@@ -3,22 +3,20 @@
 import logging
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
-from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from api.dependencies import DateRangeQueryDep, ProgressRangeQueryDep, UserContextDep
+from api.dependencies import DateRangeQueryDep, UserContextDep
 from core.transaction import transaction
 from domains.analytics import daily_health, services
 from domains.analytics.schemas import (
     AssistantContextRead,
     DailyAssessmentRead,
-    PlanProgressRead,
     ProgressRead,
 )
-from domains.analytics.services import summarize_plan, summarize_user
+from domains.analytics.services import summarize_user
 from domains.body.models import BodyMetric
 from domains.body.schemas import BodyMetricRead
 from domains.goals_plans.models import TrainingPlan
@@ -238,8 +236,3 @@ progress_router = APIRouter(tags=["progress"])
 @progress_router.get("/progress", response_model=ProgressRead)
 async def get_progress(options: DateRangeQueryDep, service: UserContextDep):
     return await summarize_user(service.session, user_id=service.user_id, options=options)
-
-
-@progress_router.get("/plans/{plan_id}/progress", response_model=PlanProgressRead)
-async def get_plan_progress(plan_id: UUID, options: ProgressRangeQueryDep, service: UserContextDep):
-    return await summarize_plan(service.session, user_id=service.user_id, plan_id=plan_id, **options.model_dump())

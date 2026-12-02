@@ -1,32 +1,20 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { ArrowUp, Mic, Sparkles, Square } from 'lucide-vue-next'
+import { ArrowUp, Square } from 'lucide-vue-next'
 import { useMobile } from '@/composables/useMobile'
-import type { VoiceState } from '@/composables/useVoice'
-import type { ChatMode } from '@/types/api'
 
 const props = defineProps<{
   modelValue?: string
   disabled?: boolean
   isStreaming?: boolean
-  voiceState?: VoiceState
 }>()
 
 const emit = defineEmits<{
   (e: 'send', message: string): void
   (e: 'stop'): void
-  (e: 'voice'): void
 }>()
 
 const { isMobile } = useMobile()
-
-/** Chế độ trò chuyện: người dùng chủ động bật Plan thay vì để trợ lý đoán. */
-const mode = defineModel<ChatMode>('mode', { default: 'normal' })
-
-function toggleMode(): void {
-  mode.value = mode.value === 'plan' ? 'normal' : 'plan'
-  nextTick(() => textareaRef.value?.focus())
-}
 
 const draft = ref(props.modelValue || '')
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
@@ -84,7 +72,7 @@ function handleKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="composer" :class="{ plan: mode === 'plan' }">
+  <div class="composer">
     <label for="chat-composer" class="hf-sr">Tin nhắn cho trợ lý</label>
     <textarea
       id="chat-composer"
@@ -92,41 +80,17 @@ function handleKeydown(event: KeyboardEvent): void {
       v-model="draft"
       :rows="isMobile ? 1 : 2"
       :disabled="disabled"
-      :placeholder="isStreaming ? 'Trợ lý đang trả lời…' : mode === 'plan'
-        ? 'Hỏi chuyên sâu, nhờ phân tích hoặc lập kế hoạch tập…'
-        : 'Nhắn cho trợ lý HercFit…'"
+      :placeholder="isStreaming ? 'Trợ lý đang trả lời…' : 'Nhắn cho trợ lý HercFit…'"
       @input="adjustHeight"
       @keydown="handleKeydown"
     />
 
     <div class="tools">
-      <!-- Điện thoại: các chip thành một hàng phía trên, ô nhập một dòng nằm cùng hàng với nút micro và nút gửi. -->
+      <!-- Điện thoại: các chip thành một hàng phía trên, ô nhập một dòng nằm cùng hàng với nút gửi. -->
       <div class="chips">
-      <button
-        type="button"
-        class="tchip"
-        :class="{ on: mode === 'plan' }"
-        :aria-pressed="mode === 'plan'"
-        :title="mode === 'plan'
-          ? 'Đang ở chế độ Plan: tư vấn chuyên sâu, phân tích và lập kế hoạch. Bấm để về chế độ ghi nhanh.'
-          : 'Bật chế độ Plan: tư vấn chuyên sâu, phân tích chất lượng sống và lập kế hoạch tập.'"
-        @click="toggleMode"
-      >
-        <Sparkles :size="14" aria-hidden="true" />Plan
-      </button>
       <button type="button" class="tchip" :disabled="disabled || isStreaming" @click="prefill('Ghi bữa ăn: ')">Ghi bữa ăn</button>
       <button type="button" class="tchip" :disabled="disabled || isStreaming" @click="prefill('Ghi buổi tập: ')">Ghi buổi tập</button>
       </div>
-      <button
-        v-if="voiceState"
-        type="button"
-        class="mic"
-        title="Trò chuyện bằng giọng nói"
-        aria-label="Trò chuyện bằng giọng nói"
-        @click="emit('voice')"
-      >
-        <Mic :size="16" aria-hidden="true" />
-      </button>
       <button v-if="isStreaming" type="button" class="hf-btn sm pri" title="Dừng trả lời" @click="emit('stop')">
         <Square :size="10" class="fill-current" aria-hidden="true" />Dừng
       </button>
@@ -151,7 +115,6 @@ function handleKeydown(event: KeyboardEvent): void {
   padding: 12px 12px 10px 18px; display: flex; flex-direction: column; gap: 6px; transition: border-color .15s;
 }
 .composer:focus-within { border-color: var(--hf-line-3); }
-.composer.plan { border-color: color-mix(in srgb, var(--hf-plan) 45%, var(--hf-line)); }
 textarea {
   border: 0; outline: none; resize: none; font-size: 16px; line-height: 1.5; min-height: 52px; max-height: 160px;
   background: transparent; color: var(--hf-ink); font-family: inherit; width: 100%;
@@ -168,20 +131,14 @@ textarea:disabled { opacity: .6; }
 }
 .tchip:hover:not(:disabled) { background: var(--hf-fill-3); }
 .tchip:disabled { opacity: .5; }
-.tchip.on { background: var(--hf-plan-bg); color: var(--hf-plan-text); border-color: transparent; }
 .send {
   width: 36px; height: 36px; border-radius: 12px; border: 0; background: var(--hf-ink); color: var(--hf-on-ink);
   display: inline-flex; align-items: center; justify-content: center; flex: none;
 }
 .send:disabled { background: var(--hf-fill); color: var(--hf-ghost); cursor: not-allowed; }
-.mic {
-  width: 36px; height: 36px; border-radius: 12px; border: 1px solid var(--hf-line); background: var(--hf-card); color: var(--hf-sub);
-  display: inline-flex; align-items: center; justify-content: center; flex: none;
-}
-.mic:hover { background: var(--hf-fill-3); }
 @media (max-width: 760px) {
   .composer {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px 6px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 6px;
     border-radius: 22px; padding: 10px 10px 10px 14px;
   }
   .tools { display: contents; }
@@ -189,8 +146,7 @@ textarea:disabled { opacity: .6; }
   .chips::-webkit-scrollbar { display: none; }
   .tchip { flex: none; min-height: 34px; }
   textarea { grid-area: 2 / 1; min-height: 0; max-height: 120px; padding: 7px 0; }
-  .mic { grid-area: 2 / 2; }
-  .send, .tools > .hf-btn { grid-area: 2 / 3; }
-  .send, .mic { width: 38px; height: 38px; border-radius: 50%; }
+  .send, .tools > .hf-btn { grid-area: 2 / 2; }
+  .send { width: 38px; height: 38px; border-radius: 50%; }
 }
 </style>

@@ -9,7 +9,12 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from agentic.configs.settings import JEV_READ_DEADLINE_SECONDS, JEV_READ_MODEL, AgentSettings
+from agentic.configs.settings import (
+    JEV_MODE_DEADLINE_SECONDS,
+    JEV_READ_DEADLINE_SECONDS,
+    JEV_READ_MODEL,
+    AgentSettings,
+)
 from agentic.core.context import request_context
 from agentic.observability import annotate, observed, span
 from agentic.services.clients.jev import JevError, build_payload, encode_payload
@@ -53,6 +58,10 @@ def _sanitize(value, private):
     return value
 
 
+# Số lần gọi tối đa mỗi lượt chạy theo phase: (cột đếm trong agent_jev_runs, giới hạn); phase khác là tra cứu.
+BUDGETS = {"routing": ("routing", 1), "mode": ("mode_gate", 1)}
+
+
 class PostgresJevLedger:
     def __init__(self, store):
         self.store = store
@@ -93,7 +102,7 @@ class PostgresJevLedger:
                         "result": row["result"],
                         "evaluation_id": str(row["evaluation_id"]),
                     }
-                kind, limit = ("routing", 1) if phase == "routing" else ("research", 2)
+                kind, limit = BUDGETS.get(phase, ("research", 2))
                 if run[kind] >= limit:
                     return {"status": "budget_exhausted", "mode": mode}
                 await conn.execute(
@@ -143,6 +152,11 @@ class JevService:
         started = time.monotonic()
         mode = self.phase_mode(self.selected_mode(state), phase)
         verify_read = phase == "routing" and self.settings.JEV_ROUTING_PROFILE == "verify_read"
+        deadline = (
+            JEV_READ_DEADLINE_SECONDS if verify_read
+            else JEV_MODE_DEADLINE_SECONDS if phase == "mode"
+            else None
+        )
         result = {
             "status": "unknown",
             "answers": {},
@@ -156,11 +170,13 @@ class JevService:
             "duration_ms": 0,
             "cached": False,
             "attempted": False,
-            "policy_version": "verify-read-v1" if verify_read else self.settings.JEV_POLICY_VERSION,
+            "policy_version": "verify-read-v1" if verify_read
+            else "mode-gate-v1" if phase == "mode"
+            else self.settings.JEV_POLICY_VERSION,
         }
 
         try:
-            async with asyncio.timeout(JEV_READ_DEADLINE_SECONDS if verify_read else None):
+            async with asyncio.timeout(deadline):
                 result = await self._evaluate(state, projection, questions, result, started)
         except TimeoutError:
             result.update(status="unknown", answers={}, reason="deadline")
@@ -184,7 +200,7 @@ class JevService:
             )
             return result
 
-        if phase not in {"routing", "local", "final"}:
+        if phase not in {"routing", "local", "final", "mode"}:
             return unknown("invalid_phase")
         if mode == "off":
             return unknown("disabled")
@@ -214,7 +230,7 @@ class JevService:
             questions = _sanitize(questions, private)
             payload = build_payload(projection, questions, self.settings.JEV_MODEL)
             body = encode_payload(payload)
-            if len(body) > (8192 if phase == "routing" else 32768):
+            if len(body) > (8192 if phase in {"routing", "mode"} else 32768):
                 return unknown("payload_limit")
             fingerprint = hashlib.sha256(
                 encode_payload(

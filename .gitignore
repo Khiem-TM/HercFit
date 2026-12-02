@@ -159,3 +159,4 @@ Latex/
 
 # Cache thô khi dựng catalog thực phẩm (JSON nguồn, infographic, ảnh ứng viên); kết quả cuối nằm trong alembic/data.
 backend/.cache/
+.archify/

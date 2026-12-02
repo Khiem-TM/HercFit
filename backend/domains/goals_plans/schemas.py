@@ -133,24 +133,9 @@ class PlanCreate(PlanInput):
     source: JsonObject = Field(default_factory=dict)
 
 
-class ManualPlanReplace(VersionedRequest, PlanInput):
-    pass
-
-
 class PlanEnd(InputSchema):
     expected_version_id: Version
     reason: NonBlank = "USER_ENDED"
-
-
-class PlanRead(PlanCreate, EntityRead):
-    user_id: UUID
-    status: PlanStatus
-    ended_at: AwareDatetime | None
-    end_reason: str | None
-    replaces_id: UUID | None
-    profile_snapshot: JsonObject
-    body_metric_snapshot: JsonObject | None
-    goal_snapshot: JsonObject
 
 
 class PlanQuery(Pagination):

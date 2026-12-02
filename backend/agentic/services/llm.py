@@ -25,17 +25,14 @@ def _present(value):
 
 
 class WithFallback:
-    """Model chính rồi lần lượt các model dự phòng. strict: output có cấu trúc rỗng cũng chuyển sang dự phòng
-    (model riêng của agent nâng lên model của vai trò)."""
+    """Model riêng của agent rồi model của vai trò: lỗi, timeout hoặc output có cấu trúc rỗng đều chuyển sang dự phòng."""
 
-    def __init__(self, primary, *fallbacks, strict=False):
-        self.primary, self.fallbacks, self.strict = primary, fallbacks, strict
+    def __init__(self, primary, *fallbacks):
+        self.primary, self.fallbacks = primary, fallbacks
         self.metadata = getattr(primary, "metadata", None)
 
     def with_structured_output(self, *args, **kwargs):
-        primary = self.primary.with_structured_output(*args, **kwargs)
-        if self.strict:
-            primary = primary | RunnableLambda(_present)
+        primary = self.primary.with_structured_output(*args, **kwargs) | RunnableLambda(_present)
         return primary.with_fallbacks(
             [model.with_structured_output(*args, **kwargs) | RunnableLambda(_present) for model in self.fallbacks]
         )
@@ -115,15 +112,6 @@ class Models:
                 role,
                 policy,
             )
-            fallbacks = []
-            fallback_name = settings.FALLBACK_MODEL
-            if fallback_name:
-                provider = settings.FALLBACK_PROVIDER or settings.DEFAULT_PROVIDER
-                base_url = settings.FALLBACK_BASE_URL or (
-                    settings.OPENROUTER_BASE_URL if provider == "openrouter" else settings.MODEL_BASE_URL
-                )
-                key = settings.FALLBACK_API_KEY or settings.model_api_key
-                fallbacks.append(self._client(provider, fallback_name, key, base_url, role, policy))
             if own:
                 # Model riêng của agent thử một lần (không retry): lỗi, timeout hoặc output có cấu trúc rỗng nâng ngay lên
                 # model của vai trò, nên một model nhỏ không bao giờ làm lượt kém hơn cấu hình mặc định.
@@ -137,9 +125,7 @@ class Models:
                     retries=0,
                     cap=settings.AGENT_MODEL_TIMEOUT_SECONDS,
                 )
-                self.cache[cached] = WithFallback(assigned, primary, *fallbacks, strict=True)
-            elif fallbacks:
-                self.cache[cached] = WithFallback(primary, *fallbacks)
+                self.cache[cached] = WithFallback(assigned, primary)
             else:
                 self.cache[cached] = primary
         return self.cache[cached]

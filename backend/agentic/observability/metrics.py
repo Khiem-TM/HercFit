@@ -1,7 +1,8 @@
 """Số đo vận hành trong tiến trình: bộ đếm và histogram có nhãn giới hạn, không chứa nội dung hay định danh.
 
-Mỗi tiến trình giữ bộ số riêng (giống `core.route_metrics`); `/health/metrics` trả ảnh chụp để bộ kiểm tra
-cảnh báo (`agentic.observability.alerts`) hoặc hệ thống giám sát bên ngoài đọc. Nhãn chỉ nhận giá trị từ tập
+Mỗi tiến trình giữ bộ số riêng (giống `core.route_metrics`); `/health/metrics` trả ảnh chụp cho operator hoặc
+hệ thống giám sát hạ tầng bên ngoài đọc. Cảnh báo về chất lượng phiên chat đặt trên Langfuse (score
+`chat_success`, độ trễ trace), không đặt ở đây. Nhãn chỉ nhận giá trị từ tập
 hữu hạn (kết cục, lớp lỗi, tên tool trong registry, vai trò model); khi một metric vượt `MAX_SERIES` tổ hợp
 nhãn, tổ hợp mới được gộp vào nhãn `other` để không bùng nổ cardinality. Ghi số không bao giờ làm hỏng request.
 """

@@ -5,7 +5,7 @@ const { isAuthenticated, loginWithGoogle } = useAuth();
 
 // Những gì có ngay sau khi đăng nhập; mỗi dòng là một tính năng đang chạy, không phải lời hứa.
 const features = [
-  ["CHAT · GIỌNG NÓI", "Ghi bữa ăn, buổi tập, số đo bằng tiếng Việt; duyệt thẻ bằng nút hoặc câu “xác nhận”."],
+  ["CHAT", "Ghi bữa ăn, buổi tập, số đo bằng tiếng Việt; xem lại và duyệt trên thẻ xác nhận."],
   ["DASHBOARD", "Hôm nay, tiến độ, kế hoạch tập và bản đồ dữ liệu cá nhân."],
   ["THÔNG BÁO", "Cảnh báo chỉ số theo ngưỡng của Bộ Y tế, WHO và hội chuyên môn; không phải chẩn đoán."],
   ["DỮ LIỆU CỦA BẠN", "Google Health chỉ dùng khi bạn cho phép; xuất hoặc xoá toàn bộ dữ liệu trong cài đặt."],

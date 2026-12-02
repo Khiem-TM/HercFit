@@ -21,10 +21,9 @@ const emit = defineEmits<{
   (e: 'confirm', decision: 'approve' | 'reject', extras: ConfirmExtras): void
   (e: 'send', text: string): void
   (e: 'resolve-foods', choices: FoodChoice[], text: string): void
-  (e: 'ask-in-plan', text: string): void
 }>()
 
-/** Câu người dùng vừa hỏi trước một lời mời sang chế độ Plan, để gửi lại đúng câu đó. */
+/** Câu người dùng vừa hỏi trước một tin nhắn của trợ lý, để gửi lại đúng câu đó. */
 function questionBefore(msg: ChatMessage): string | null {
   const index = props.messages.indexOf(msg)
   for (let i = index - 1; i >= 0; i -= 1) {
@@ -122,6 +121,8 @@ function badge(url: string): string {
         <div v-else class="am msg-enter">
           <span class="spark" :class="{ live: msg.status === 'streaming' }"><HfLogo :size="28" class="avatar" /></span>
           <div class="body">
+            <!-- Orchestrator đã tự chuyển lượt này sang chế độ Plan: đọc dữ liệu và tra cứu nguồn trước khi trả lời. -->
+            <span v-if="msg.mode === 'plan'" class="deep"><Sparkles :size="12" aria-hidden="true" />Phân tích chuyên sâu</span>
             <span v-if="msg.status === 'confirmed' || msg.status === 'rejected'" class="state" :class="msg.status === 'confirmed' ? 'ok' : 'no'">
               <Check v-if="msg.status === 'confirmed'" :size="12" :stroke-width="3" aria-hidden="true" />
               {{ msg.status === 'confirmed' ? 'Đã xác nhận' : 'Đã từ chối' }}
@@ -170,13 +171,6 @@ function badge(url: string): string {
                 @resolve="(choices, text) => emit('resolve-foods', choices, text)"
               />
             </Transition>
-
-            <!-- Chế độ thường không tư vấn: gửi lại câu hỏi ở chế độ Plan -->
-            <div v-if="msg.suggested_mode === 'plan' && msg.id === lastMessageId && questionBefore(msg)" class="plan">
-              <span><Sparkles :size="16" aria-hidden="true" />Câu này phù hợp với chế độ Plan</span>
-              <button type="button" class="hf-btn sm" :disabled="isStreaming || isConfirming"
-                      @click="emit('ask-in-plan', questionBefore(msg) as string)">Hỏi ở chế độ Plan</button>
-            </div>
 
             <!-- Nguồn tra cứu -->
             <div v-if="msg.sources && msg.sources.length > 0" class="srcs">
@@ -269,12 +263,10 @@ function badge(url: string): string {
 .ill { margin: 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--hf-press); background: var(--hf-card); max-width: 420px; }
 .ill-img { display: block; width: 100%; height: 170px; }
 .ill figcaption { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 12px; color: var(--hf-muted); }
-.plan {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  background: var(--hf-plan-bg); color: var(--hf-plan-text); border-radius: 16px; padding: 10px 10px 10px 14px; font-size: 13.5px;
+.deep {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px;
+  background: var(--hf-plan-bg); color: var(--hf-plan-text); font-size: 12px; font-weight: 600;
 }
-.plan span { display: inline-flex; gap: 8px; align-items: center; }
-.plan .hf-btn { background: var(--hf-plan); color: #fff; }
 .srcs { display: flex; flex-wrap: wrap; gap: 8px; }
 .srcb {
   display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--hf-line); background: var(--hf-card);
@@ -312,7 +304,6 @@ function badge(url: string): string {
   .spark { margin-top: 0; }
   .spark .avatar { width: 24px; height: 24px; }
   .pending { margin-left: 0; }
-  .plan .hf-btn { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .msg-enter, .um-enter, .caret, .spark.live::before, .think { animation: none; }

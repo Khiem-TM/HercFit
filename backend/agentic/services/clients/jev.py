@@ -134,7 +134,10 @@ def validate_response(data, questions):
         out = raw_usage.get("output_tokens", raw_usage.get("completion_tokens"))
         if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (inp, out)):
             usage = {"input_tokens": inp, "output_tokens": out, "total_tokens": inp + out}
+    # LiteLLM trả response_cost; OpenRouter đặt chi phí trong usage.cost.
     cost = data.get("response_cost")
+    if cost is None and isinstance(raw_usage, dict):
+        cost = raw_usage.get("cost")
     if cost is not None:
         try:
             cost = float(number(cost))
@@ -145,7 +148,7 @@ def validate_response(data, questions):
 
 class JevClient:
     def __init__(
-        self, base_url="https://litellm.otanicloud.link/v1", key="", *, timeout=3, transport=None
+        self, base_url="https://openrouter.ai/api/v1", key="", *, timeout=3, transport=None
     ):
         if not isinstance(base_url, str):
             settings = base_url

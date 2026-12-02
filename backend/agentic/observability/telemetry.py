@@ -57,29 +57,6 @@ def record_jev_result(result):
     )
 
 
-def merge_retrieval(previous, current):
-    """Mỗi lượt chạy một bản tóm tắt knowledge graph: trạng thái và miền mới nhất, đếm mọi lần thử.
-
-    `status` và `duration_ms` giữ nghĩa một lần thử cho lần đọc mới nhất và
-    tổng thời gian; `statuses` liệt kê từng lần thử theo thứ tự (có giới hạn)."""
-    if not previous:
-        return {
-            **current,
-            "attempts": current.get("attempts", 1),
-            "statuses": list(current.get("statuses") or [current.get("status")]),
-        }
-    return {
-        **previous,
-        **current,
-        "attempts": previous.get("attempts", 1) + current.get("attempts", 1),
-        "duration_ms": round(previous.get("duration_ms", 0) + current.get("duration_ms", 0), 3),
-        "statuses": [
-            *(previous.get("statuses") or [previous.get("status")]),
-            *(current.get("statuses") or [current.get("status")]),
-        ][-6:],
-    }
-
-
 def merge_jev_metrics(telemetry, events):
     """Giữ chi phí shadow riêng biệt và không bao giờ tính số liệu cache hai lần."""
     for event in events:

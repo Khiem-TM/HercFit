@@ -1,12 +1,16 @@
-"""Chế độ trò chuyện do người dùng chọn bằng nút trên ô nhập; code (không phải model) áp chính sách của nó.
+"""Chế độ trò chuyện của một lượt chạy; code (không phải model) chọn chế độ và áp chính sách của nó.
+
+Không có nút chọn chế độ: mọi tin nhắn chạy ở chế độ thường trước. Khi luật plan_mode_only phát hiện câu cần tư vấn
+chuyên sâu, Runtime chạy lại đúng câu đó ở chế độ Plan (orchestrators/runtime.py, Runtime.chat).
 
 * normal: ghi nhận dữ liệu (bữa ăn, buổi tập, số đo) và xem nhanh tiến độ. Không tra cứu tri thức, không thẻ ngữ
-  cảnh cá nhân, tool bind theo đúng hành động; câu hỏi tư vấn được mời sang chế độ Plan thay vì trả lời từ trí nhớ.
+  cảnh cá nhân, tool bind theo đúng hành động; câu hỏi tư vấn được chuyển sang chế độ Plan thay vì trả lời từ trí nhớ.
 * plan: tư vấn chuyên sâu, phân tích chất lượng sống, lập kế hoạch tập. Luôn đọc dữ liệu của người dùng và tra cứu
   nguồn đã kiểm chứng theo từng câu hỏi con, effort cao hơn, thời gian và ngân sách tra cứu rộng hơn; vẫn ghi
   dữ liệu được như chế độ thường.
 * full: hành vi trước khi có chế độ, cho state không mang trường 'mode' (checkpoint cũ đang chờ xác nhận, script
-  đánh giá, test). API luôn gửi một chế độ nên lượt chat mới không bao giờ rơi vào đây.
+  đánh giá, test). API luôn gửi một chế độ nên lượt chat mới không bao giờ rơi vào đây. API vẫn nhận mode=plan để
+  script đánh giá và test ép được chế độ Plan.
 
 Logic graph đọc chế độ từ state đã checkpoint; client model, ngân sách tra cứu và timeout đọc biến ngữ cảnh
 `current` mà runtime đặt cho đúng lượt chạy đó.

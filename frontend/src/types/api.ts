@@ -439,12 +439,14 @@ export interface ChatResponse {
   illustrations?: Illustration[]
   sources: SourceItem[]
   tool_outputs: Record<string, unknown>[]
-  /** Chế độ của lượt chạy; suggested_mode = 'plan' khi chế độ thường mời hỏi lại ở chế độ Plan. */
+  /** Chế độ của lượt chạy: 'plan' khi Orchestrator đã tự chuyển sang tư vấn chuyên sâu. suggested_mode = 'plan' khi
+   * lượt xác nhận vừa lưu dữ liệu và nhờ người dùng gửi riêng câu hỏi tư vấn. */
   mode?: ChatMode | null
   suggested_mode?: 'plan' | null
 }
 
-/** Nút "Plan" trên ô nhập: normal = ghi nhận dữ liệu; plan = tư vấn chuyên sâu, phân tích, lập kế hoạch tập. */
+/** Chế độ chạy do Orchestrator chọn: normal = ghi nhận và xem nhanh; plan = tư vấn chuyên sâu, phân tích, lập kế
+ * hoạch tập. Chỉ lối vào do code biết chắc cần Plan (askInPlan) mới gửi 'plan'. */
 export type ChatMode = 'normal' | 'plan'
 
 export interface ChatMessage {
@@ -458,9 +460,7 @@ export interface ChatMessage {
   /** Thẻ món thiếu (tìm món / tạo món riêng), chỉ trả lời được ở lượt needs_input mới nhất. */
   food_gap?: FoodGap | null
   illustrations?: Illustration[]
-  /** Trợ lý mời hỏi lại câu trước ở chế độ Plan (chế độ thường không tư vấn). */
-  suggested_mode?: 'plan' | null
-  /** Tin nhắn người dùng gửi ở chế độ Plan. */
+  /** Câu trả lời của lượt đã chạy ở chế độ Plan (hiện nhãn "Phân tích chuyên sâu"). */
   mode?: ChatMode
   /**
    * Trạng thái chỉ ở client: 'streaming' khi token đang tới, 'stopped' sau khi người dùng huỷ, và 'confirmed' /

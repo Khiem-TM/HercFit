@@ -83,6 +83,10 @@ def outcome(status, **metadata):
         state.metadata["status"] = status
 
 
+def score(name, value, *, data_type, comment=None, **metadata):
+    pass
+
+
 @contextmanager
 def span(name, run_type="chain", *, inputs=None, **metadata):
     yield None
